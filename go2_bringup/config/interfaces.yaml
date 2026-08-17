@@ -1,0 +1,84 @@
+# The contract every Go2 backend must satisfy.
+#
+# Code written against the "canonical" names runs unchanged on the simulation and
+# on the real robot; only this file changes. `sim` and `real` list what each
+# backend actually publishes, and topic_adapter bridges the difference.
+#
+# The `real` column follows go2_ros2_sdk (abizovnuralem) naming. With the official
+# unitree_ros2 / unitree_sdk2 DDS bridge the names differ again — copy the block,
+# rename it, and select it with backend:=unitree_sdk2.
+
+canonical:
+  odom:            {type: nav_msgs/msg/Odometry,       name: /odom}
+  imu:             {type: sensor_msgs/msg/Imu,         name: /imu/data}
+  gps:             {type: sensor_msgs/msg/NavSatFix,   name: /gps/fix}
+  joint_states:    {type: sensor_msgs/msg/JointState,  name: /joint_states}
+  lidar_points:    {type: sensor_msgs/msg/PointCloud2, name: /velodyne_points/points}
+  depth_points:    {type: sensor_msgs/msg/PointCloud2, name: /d455/points}
+  depth_image:     {type: sensor_msgs/msg/Image,       name: /d455/depth_image}
+  color_image:     {type: sensor_msgs/msg/Image,       name: /d455/image}
+  camera_info:     {type: sensor_msgs/msg/CameraInfo,  name: /d455/camera_info}
+  cmd_vel:         {type: geometry_msgs/msg/Twist,     name: /cmd_vel}
+
+frames:
+  map: map
+  odom: odom
+  base: base_footprint
+  body: base_link
+  imu: imu_link
+  lidar: velodyne
+  camera_optical: d455_camera_depth_optical_frame
+
+backends:
+
+  sim:
+    description: "Gazebo Harmonic + CHAMP (this repository)"
+    topics:
+      odom: /odom
+      imu: /imu/data
+      gps: /gps/fix
+      joint_states: /joint_states
+      lidar_points: /velodyne_points/points
+      depth_points: /d455/points
+      depth_image: /d455/depth_image
+      color_image: /d455/image
+      camera_info: /d455/camera_info
+      cmd_vel: /cmd_vel
+    notes:
+      - "ground truth is available on /gazebo/odom — nothing equivalent exists on hardware"
+      - "high-level Unitree commands (StandUp, Damp, BalanceStand, Hello) do not exist"
+      - "CHAMP is a generic gait controller: gait and dynamics differ from the real Go2"
+
+  go2_ros2_sdk:
+    description: "abizovnuralem/go2_ros2_sdk (WebRTC or CycloneDDS)"
+    topics:
+      odom: /odom
+      imu: /imu
+      gps: ""                       # no GPS on a stock Go2 — add your own receiver
+      joint_states: /joint_states
+      lidar_points: /point_cloud2
+      depth_points: ""
+      depth_image: ""
+      color_image: /camera/image_raw
+      camera_info: /camera/camera_info
+      cmd_vel: /cmd_vel_out
+    notes:
+      - "close the phone app before connecting over WebRTC"
+      - "the front camera is monocular: no depth topics"
+
+  unitree_sdk2:
+    description: "official unitree_ros2 DDS bridge over Ethernet"
+    topics:
+      odom: /utlidar/robot_odom
+      imu: /utlidar/imu
+      gps: ""
+      joint_states: /lowstate
+      lidar_points: /utlidar/cloud
+      depth_points: ""
+      depth_image: ""
+      color_image: ""
+      camera_info: ""
+      cmd_vel: /api/sport/request     # high-level sport mode, not a plain Twist
+    notes:
+      - "sport-mode requests are a service-like API, not geometry_msgs/Twist"
+      - "topic_adapter cannot convert this one: write a dedicated sport-mode node"

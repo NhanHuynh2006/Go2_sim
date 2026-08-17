@@ -1,0 +1,55 @@
+# Experiment matrix (Phase 1.6 of the plan / 1.7 of the roadmap).
+# Every entry maps 1:1 onto launch arguments of go2_gps_sim.launch.py.
+#
+#   run_experiments --configs A B C D E F G --seeds 5
+#
+defaults:
+  pattern: rectangle
+  laps: 1
+  side_length: 8.0
+  short_side: 5.0
+  linear_speed: 0.25
+  angular_speed: 0.4
+  duration: 180.0          # s of logging per run
+  startup_delay: 25.0      # s Gazebo + controllers
+  drive_delay: 35.0        # s before the driver starts moving
+
+configs:
+  A:
+    note: "baseline drift: leg odom + IMU, no GPS"
+    use_gps: false
+    use_leg_odom: true
+  B:
+    note: "full pipeline, good GPS"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 0.5
+  C:
+    note: "medium GPS"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 1.5
+  D:
+    note: "poor GPS (urban)"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 3.0
+  E:
+    note: "very poor GPS"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 5.0
+  F:
+    note: "dropout 10 s every 60 s (canyon / canopy)"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 0.5
+    gps_dropout: true
+    dropout_start: 30.0
+    dropout_duration: 10.0
+    dropout_period: 60.0
+  G:
+    note: "ablation: no leg odometry in the global EKF"
+    use_gps: true
+    use_leg_odom: false
+    gps_sigma: 0.5

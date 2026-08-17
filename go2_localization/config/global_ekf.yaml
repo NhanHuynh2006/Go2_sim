@@ -1,0 +1,120 @@
+# Global (map-frame) localization for the Go2 sim.
+#
+#   /gps/fix --[gps_covariance_relay]--> /gps/fix_cov --+
+#                                                       +--> navsat_transform_node --> /odometry/gps
+#   /imu/data ------------------------------------------+
+#
+#   /odom (leg odom + IMU, odom frame, from the sim's footprint_to_odom_ekf)
+#   /imu/data
+#   /odometry/gps                     --> ekf_filter_node_map --> /odometry/global + TF map->odom
+#
+# The existing dual EKF of the simulation is untouched: it keeps owning
+# odom->base_footprint. This node only adds the map->odom edge, which is why
+# unitree_go2_launch.py must be started with use_gps:=true (the static map->odom
+# publisher is dropped there).
+
+navsat_transform_node:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 30.0
+    # Wait a moment before locking the datum, so the IMU heading has settled.
+    delay: 3.0
+    # The simulated world has no magnetic model at all; for outdoor tests in
+    # Ho Chi Minh City look the declination up at ngdc.noaa.gov/geomag-web
+    # (roughly +0.6 deg = 0.0105 rad in 2026) and put it here.
+    magnetic_declination_radians: 0.0
+    # Gazebo IMUs are ENU: yaw = 0 means facing east, which is what
+    # navsat_transform expects. A real IMU reporting 0 at magnetic north needs
+    # yaw_offset: 1.5707963.
+    yaw_offset: 0.0
+    # Ground robot: drop the (noisiest) GPS axis.
+    zero_altitude: true
+    # The global EKF owns map->odom; do not add a second TF publisher here.
+    broadcast_utm_transform: false
+    broadcast_utm_transform_as_parent_frame: false
+    # Publishes /gps/filtered — the fused pose expressed back as lat/lon, handy
+    # for plotting the estimate on a real map.
+    publish_filtered_gps: true
+    # Heading comes from the IMU, not from integrated leg-odometry yaw.
+    use_odometry_yaw: false
+    # false => the first fix becomes the map origin. Set true + datum below to
+    # pin the map frame to a fixed geodetic point across runs.
+    wait_for_datum: false
+    datum: [10.8506, 106.7718, 0.0]
+
+ekf_filter_node_map:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    print_diagnostics: true
+    debug: false
+    publish_tf: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: map
+
+    # Leg odometry: velocities only. Its x/y integrate the same drift we are
+    # trying to correct, so feeding them here would poison the map estimate.
+    #     [x,     y,     z,
+    #      roll,  pitch, yaw,
+    #      vx,    vy,    vz,
+    #      vroll, vpitch, vyaw,
+    #      ax,    ay,    az]
+    odom0: /odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+    odom0_relative: false
+    odom0_nodelay: true
+
+    # navsat_transform output: absolute position only, no orientation.
+    odom1: /odometry/gps
+    odom1_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 10
+    odom1_differential: false
+    odom1_relative: false
+    odom1_nodelay: true
+
+    # IMU: absolute yaw (ENU) + yaw rate. Accelerations are left out; in 2D mode
+    # they mostly inject gait vibration into the velocity states.
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, true,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_relative: false
+    imu0_nodelay: true
+    imu0_remove_gravitational_acceleration: true
+
+    process_noise_covariance: [0.05, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.05, 0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.06, 0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.03, 0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.03, 0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.02, 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.025, 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.025, 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.04,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.01,  0.0,   0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.01,  0.0,   0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.02,  0.0,   0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.01,  0.0,   0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.01,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.015]

@@ -17,6 +17,10 @@ files, all documented in [FINDINGS.md](FINDINGS.md)), so future merges from
 cd ~/ros2_ws
 colcon build --symlink-install
 source install/setup.bash
+
+# unit tests (the workspace must be sourced first — they import the packages)
+python3 -m pytest src/unitree_go2_ros2/go2_voice/test \
+                  src/unitree_go2_ros2/go2_localization/test -q
 ```
 
 ---

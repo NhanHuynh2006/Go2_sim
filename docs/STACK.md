@@ -125,12 +125,18 @@ The launch prefers `pointcloud_to_laserscan` if installed and falls back to the
 package's own `pointcloud_to_scan` node (measured: 9.9 Hz `/scan`, 720 bins).
 Do not run this next to the global EKF — both publish `map->odom`.
 
-**3D (KISS-ICP)**
+**3D (KISS-ICP)** — built and measured here; see EXPERIMENTS.md for the numbers
+(it does not beat the EKF or leg odometry on this robot yet).
 
 ```bash
 cd ~/ros2_ws/src && git clone https://github.com/PRBonn/kiss-icp
+# Sophus needs CMake >= 3.24; Ubuntu 22.04 ships 3.22. Without sudo:
+#   curl -L https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz \
+#     | tar -xz -C ~/.local/opt && export PATH=~/.local/opt/cmake-3.28.6-linux-x86_64/bin:$PATH
 cd ~/ros2_ws && colcon build --packages-select kiss_icp && source install/setup.bash
-ros2 launch kiss_icp odometry.launch.py topic:=/velodyne_points/points use_sim_time:=true
+
+# runs KISS-ICP off the TF tree and logs it next to ekf/legodom/gps
+ros2 launch go2_localization lidar_odom.launch.py log:=true run_name:=lidar_cmp
 ```
 
 **FAST-LIO2** — needs the per-point time workaround plus `livox_ros_driver2`

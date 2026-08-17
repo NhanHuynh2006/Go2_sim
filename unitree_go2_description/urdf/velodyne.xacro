@@ -56,8 +56,12 @@
             <gz_frame_id>velodyne</gz_frame_id>
             <lidar>
                 <scan>
+                    <!-- A real VLP-16 fires 1800 columns per revolution (0.2 deg)
+                         at 10 Hz. 440 columns is 0.8 deg — four times sparser than
+                         the hardware, which starves scan-matching odometry
+                         (KISS-ICP diverged on the 440-column cloud). -->
                     <horizontal>
-                        <samples>440</samples>
+                        <samples>1800</samples>
                         <resolution>1</resolution>
                         <min_angle>-3.14159</min_angle>
                         <max_angle>3.14159</max_angle>

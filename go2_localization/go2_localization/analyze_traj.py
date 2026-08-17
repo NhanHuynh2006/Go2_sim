@@ -151,7 +151,10 @@ def aggregate(root, runs, results, primary='ekf'):
             if not vals:
                 continue
             row = {'config': cfg_id, 'source': label, 'runs': len(vals['ate_rmse']),
-                   'gps_sigma': cfg.get('gps_sigma', ''), 'note': cfg.get('note', '')}
+                   'gps_sigma': cfg.get('gps_sigma', ''), 'note': cfg.get('note', ''),
+                   'use_leg_odom': cfg.get('use_leg_odom', True),
+                   'dropout': bool(cfg.get('launch_args', {}).get('gps_dropout',
+                                                                  'false') == 'true')}
             for k, v in vals.items():
                 row[f'{k}_mean'] = float(np.nanmean(v))
                 row[f'{k}_std'] = float(np.nanstd(v))
@@ -172,15 +175,17 @@ def _write_table(root, rows, primary):
             f.write(','.join(str(r.get(k, '')) for k in keys) + '\n')
 
     md = ['| Config | Source | Runs | GPS σ [m] | ATE RMSE [m] | ATE max [m] | '
-          'Lateral RMSE [m] | RPE 1m [m] | RPE 10m [m] | Yaw RMSE [°] | Drift [%] |',
-          '|---|---|---|---|---|---|---|---|---|---|---|']
+          'Lateral RMSE [m] | RPE 1m [m] | RPE 10m [m] | Yaw RMSE [°] | Drift [%] | '
+          'Coverage [%] |',
+          '|---|---|---|---|---|---|---|---|---|---|---|---|']
     for r in rows:
         def pm(k):
             return f'{r[f"{k}_mean"]:.3f} ± {r[f"{k}_std"]:.3f}'
         md.append(
             f'| {r["config"]} | {r["source"]} | {r["runs"]} | {r["gps_sigma"]} | '
             f'{pm("ate_rmse")} | {pm("ate_max")} | {pm("lat_rmse")} | {pm("rpe1")} | '
-            f'{pm("rpe10")} | {pm("yaw_rmse")} | {pm("drift")} |')
+            f'{pm("rpe10")} | {pm("yaw_rmse")} | {pm("drift")} | '
+            f'{r["coverage_mean"]:.1f} |')
     md_path = os.path.join(root, 'results_table.md')
     with open(md_path, 'w') as f:
         f.write('\n'.join(md) + '\n')
@@ -189,10 +194,12 @@ def _write_table(root, rows, primary):
 
 
 def _plot_degradation(root, rows, primary):
+    # One curve, one variable: only the plain sigma sweep belongs on it — not the
+    # outage config and not the no-leg-odometry ablation, which also sit at 0.5 m.
     pts = [(float(r['gps_sigma']), r['ate_rmse_mean'], r['ate_rmse_std'])
            for r in rows
            if r['source'] == primary and str(r['gps_sigma']) not in ('', 'None')
-           and 'dropout' not in str(r['note'])]
+           and not r.get('dropout') and r.get('use_leg_odom', True)]
     if len(pts) < 2:
         return
     pts.sort()

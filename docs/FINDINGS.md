@@ -170,6 +170,62 @@ expensive to find on hardware.
 
 ---
 
+## F10. Neither EKF was fusing the IMU heading at all 🔴 critical
+
+Symptom, from the first experiment batch: the yaw RMSE of every estimate was
+~95-100 deg in every configuration. Not drift — the estimated heading simply
+never moved.
+
+Measured with all sources sampled at the same instants while the robot turned in
+place at 0.4 rad/s:
+
+```
+  t       ground_truth       imu      champ /odom   EKF(base_footprint)   EKF(base_link)
+  4.0             29.2      29.3             1.1                   1.1             29.3
+ 10.0            108.7     109.1             0.7                   0.9            108.7
+ 16.0           -166.6    -166.6            -0.3                  -0.4           -166.5
+```
+
+The IMU is fine (it matches ground truth to 0.5 deg). The filters are not.
+
+`robot_localization`'s debug log gives the mechanism:
+
+```
+------ RosFilter<T>::preparePose (imu0_pose) ------
+Final target frame for imu0_pose is base_footprint
+Could not transform measurement into base_footprint. Ignoring...
+Did *not* enqueue measurement for imu0_pose
+```
+
+Every IMU sample is dropped, because the filter must express the measurement in
+its `base_link_frame`, and CHAMP's state estimator publishes the **full body
+orientation, yaw included**, on `base_footprint -> base_link`. Under REP-105
+`base_footprint` is the ground projection of `base_link` and shares its yaw;
+here it does not, so transforming the IMU orientation into `base_footprint`
+subtracts exactly the heading that was being measured. The result is a filter
+whose heading is pinned at zero forever.
+
+**Fix**: the global EKF uses `base_link_frame: base_link` (a fully static chain
+from `imu_link`), plus `transform_timeout: 0.05` so a sample stamped slightly
+ahead of the newest TF is not dropped. After the change, on the same rectangle:
+
+```
+EKF yaw error: mean 0.4 deg, max 2.9 deg   (was ~95 deg)
+```
+
+The simulation's own `footprint_to_odom_ekf` still has the defect — its `/odom`
+orientation is meaningless. Anything downstream that needs heading should take it
+from `/odometry/global`, from `/imu/data`, or from the composed TF
+`odom -> base_link` (which *is* correct, because the missing yaw is exactly what
+the `base_footprint -> base_link` edge carries).
+
+> The first full experiment matrix (21 runs) was collected before this was found
+> and had to be discarded; it is kept in `~/go2_experiments_pre_yawfix/` for
+> comparison only. Fusing "IMU yaw" that the filter silently drops is precisely
+> the kind of result that survives peer review and then fails on hardware.
+
+---
+
 ## F9. Things the plan and the roadmap assumed that are not true here
 
 | Assumption in the plan | Reality |

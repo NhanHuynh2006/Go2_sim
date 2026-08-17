@@ -49,15 +49,22 @@ ekf_filter_node_map:
     sensor_timeout: 0.2
     two_d_mode: true
     transform_time_offset: 0.0
-    transform_timeout: 0.0
     print_diagnostics: true
     debug: false
     publish_tf: true
 
     map_frame: map
     odom_frame: odom
-    base_link_frame: base_footprint
+    # base_link, NOT base_footprint. CHAMP's state estimator publishes the full
+    # body orientation — yaw included — on base_footprint->base_link, so
+    # base_footprint is not yaw-aligned with the body. An EKF based there has the
+    # IMU's yaw transformed away and reports a heading pinned at 0 forever
+    # (measured: ground truth 163 deg, EKF 0.9 deg). See FINDINGS.md F10.
+    base_link_frame: base_link
     world_frame: map
+    # Non-zero so a measurement stamped slightly ahead of the newest TF is still
+    # transformable instead of silently dropped.
+    transform_timeout: 0.05
 
     # Leg odometry: velocities only. Its x/y integrate the same drift we are
     # trying to correct, so feeding them here would poison the map estimate.

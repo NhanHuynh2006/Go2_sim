@@ -439,7 +439,7 @@ git fetch upstream && git merge upstream/main
 |---|---|---|
 | 0 — Sanity check & baseline | ✅ XONG | `tools/phase0_sanity_check.sh`: 11/11 topic PASS; đã log CPU/RAM/GPU + RTF (~0.96 headless) |
 | 1 — GPS fusion | ✅ XONG | `go2_localization`: relay covariance, navsat_transform, global EKF, ground truth, đo ATE/RPE/lateral/drift, batch A–G |
-| 2 — LiDAR SLAM | ⚠️ MỘT PHẦN | `pointcloud_to_scan` (tự viết) chạy 9.9 Hz + `slam_2d.launch.py`; slam_toolbox/KISS-ICP cần cài thêm (xem lệnh cuối trang). Đã xác nhận cloud **không có field `time`** → chọn KISS-ICP trước, FAST-LIO2 sau |
+| 2 — LiDAR SLAM | ⚠️ MỘT PHẦN | ✅ KISS-ICP đã build + chạy + đo (bảng so sánh 3 nguồn odometry trong `docs/EXPERIMENTS.md`): ATE 6.42 m — **kém hơn EKF (0.76 m) và leg odom (1.76 m)**, nguyên nhân đã chẩn đoán (TF `base_frame` + thiếu field `time`). ✅ `pointcloud_to_scan` tự viết chạy 9.9 Hz + `slam_2d.launch.py`. ❌ slam_toolbox cần `sudo apt`. ❌ FAST-LIO2 chưa làm (cần tự sinh per-point `time`) |
 | 3 — Perception / depth | ✅ XONG | `depth_verify` PASS (fx=fy=347.3, cx=320, cy=240, 32FC1, TF optical frame OK); `clip.far` 10→20 m; thêm noise depth thực tế; `detection_range` → `Detection3DArray`; YOLO node tuỳ chọn |
 | 4 — GoVoice trong sim | ✅ XONG | Parser tiếng Việt (không dấu/có dấu/HOA đều được), safety layer 4 tầng, fuzz 5000 câu PASS, veto vật cản xác nhận, latency median 30 ms / p95 88 ms |
 

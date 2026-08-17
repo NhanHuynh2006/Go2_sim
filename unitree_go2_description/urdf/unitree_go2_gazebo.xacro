@@ -99,7 +99,16 @@
             </sensor>
         </gazebo>
 
-        <!-- GPS / NavSat plugin — simulates u-blox standard GPS (~0.5 m horizontal noise) -->
+        <!-- GPS / NavSat plugin — simulates u-blox standard GPS (~0.5 m horizontal noise)
+
+             UNITS WARNING: gz-sensors applies the horizontal position noise to
+             latitude/longitude in DEGREES, not metres (NavSatSensor::Update calls
+             Apply() on the angle in degrees). A stddev of 0.5 here means 0.5 deg
+             ~ 55 km of error, which is what this file used to declare.
+             0.5 m / 111320 m-per-deg = 4.4915e-6 deg. Vertical noise is applied to
+             the altitude in metres, so 0.8 there really is 0.8 m.
+             Longitude degrees are shorter by cos(lat): at 10.85 deg N the same
+             angular sigma is 0.49 m, i.e. within 2% of the horizontal spec. -->
         <gazebo reference="gps_link">
             <sensor name="navsat_sensor" type="navsat">
                 <always_on>true</always_on>
@@ -111,7 +120,7 @@
                         <horizontal>
                             <noise type="gaussian">
                                 <mean>0.0</mean>
-                                <stddev>0.5</stddev>
+                                <stddev>4.4915e-6</stddev>
                             </noise>
                         </horizontal>
                         <vertical>

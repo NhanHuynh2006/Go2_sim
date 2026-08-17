@@ -20,9 +20,11 @@
                     <width>640</width>
                     <height>480</height>
                 </image>
+                <!-- 20 m: the 10 m default clips too early for outdoor navigation
+                     (real D455 range is ~6-20 m depending on lighting). -->
                 <clip>
                     <near>0.1</near>
-                    <far>10.0</far>
+                    <far>20.0</far>
                 </clip>
             </camera>
             <always_on>1</always_on>

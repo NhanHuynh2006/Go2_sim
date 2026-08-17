@@ -3,6 +3,7 @@ import os
 import launch_ros
 from ament_index_python.packages import get_package_share_directory
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 from launch import LaunchDescription
 from launch.actions import (
@@ -12,9 +13,14 @@ from launch.actions import (
     GroupAction,
     TimerAction,
 )
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (
+    Command,
+    LaunchConfiguration,
+    PathJoinSubstitution,
+    PythonExpression,
+)
 
 
 def generate_launch_description():
@@ -61,6 +67,24 @@ def generate_launch_description():
     declare_gui = DeclareLaunchArgument(
         "gui", default_value="true", description="Use gui"
     )
+    declare_headless = DeclareLaunchArgument(
+        "headless",
+        default_value="false",
+        description="Run Gazebo server only (no GUI). Useful for batch experiments.",
+    )
+    declare_use_gps = DeclareLaunchArgument(
+        "use_gps",
+        default_value="false",
+        description=(
+            "Drop the static map->odom transform so an external global EKF "
+            "(go2_localization) can own it."
+        ),
+    )
+    declare_ground_truth = DeclareLaunchArgument(
+        "ground_truth",
+        default_value="true",
+        description="Bridge the Gazebo pose publisher out as /ground_truth/pose_v",
+    )
     declare_world_init_x = DeclareLaunchArgument("world_init_x", default_value="0.0")
     declare_world_init_y = DeclareLaunchArgument("world_init_y", default_value="0.0")
     declare_world_init_z = DeclareLaunchArgument("world_init_z", default_value="0.375")
@@ -73,9 +97,20 @@ def generate_launch_description():
         description="Path to the robot description xacro file",
     )
     
-    # Description nodes and parameters
-    robot_description = {"robot_description": Command(["xacro ", LaunchConfiguration("unitree_go2_description_path"),
-                                                       " robot_controllers:=", LaunchConfiguration("ros_control_file")])}
+    # Description nodes and parameters.
+    # ParameterValue(..., value_type=str) is required: launch_ros otherwise tries
+    # to parse the xacro output as YAML and rejects the URDF.
+    robot_description = {
+        "robot_description": ParameterValue(
+            Command(["xacro ", LaunchConfiguration("unitree_go2_description_path"),
+                     " robot_controllers:=", LaunchConfiguration("ros_control_file")]),
+            value_type=str,
+        )
+    }
+    robot_urdf = ParameterValue(
+        Command(['xacro ', LaunchConfiguration('unitree_go2_description_path')]),
+        value_type=str,
+    )
     
     robot_state_publisher_node = Node(
         package="robot_state_publisher",
@@ -99,7 +134,7 @@ def generate_launch_description():
             {"publish_joint_control": True},
             {"publish_foot_contacts": False},
             {"joint_controller_topic": "joint_group_effort_controller/joint_trajectory"},
-            {"urdf": Command(['xacro ', LaunchConfiguration('unitree_go2_description_path')])},
+            {"urdf": robot_urdf},
             joints_config,
             links_config,
             gait_config,
@@ -117,7 +152,7 @@ def generate_launch_description():
         parameters=[
             {"use_sim_time": use_sim_time},
             {"orientation_from_imu": True},
-            {"urdf": Command(['xacro ', LaunchConfiguration('unitree_go2_description_path')])},
+            {"urdf": robot_urdf},
             joints_config,
             links_config,
             gait_config,
@@ -164,10 +199,13 @@ def generate_launch_description():
     )
 
     # Go2 static frame connection (map -> odom)
+    # Skipped when use_gps:=true — the global EKF of go2_localization publishes
+    # map->odom itself and two publishers on the same edge make TF jump.
     map_to_odom_tf_node = Node(
         package='tf2_ros',
         name='map_to_odom_tf_node',
         executable='static_transform_publisher',
+        condition=UnlessCondition(LaunchConfiguration("use_gps")),
         parameters=[{'use_sim_time': use_sim_time}],
         arguments=[
             '--x', '0', '--y', '0', '--z', '0',
@@ -205,11 +243,14 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')),
         launch_arguments={
-            'gz_args': [PathJoinSubstitution([
-                unitree_go2_description,
-                'worlds',
-                'default.sdf'
-            ]), ' -r']  # Add -r flag to start unpaused
+            # -r starts unpaused, -s runs the server without the GUI (headless batch runs)
+            'gz_args': [
+                LaunchConfiguration("world"),
+                ' -r ',
+                PythonExpression(
+                    ["'-s' if '", LaunchConfiguration("headless"), "'.lower() == 'true' else ''"]
+                ),
+            ]
         }.items(),
     )
     
@@ -244,6 +285,10 @@ def generate_launch_description():
             '/velodyne_points/points@sensor_msgs/msg/PointCloud2@gz.msgs.PointCloudPacked',
             '/unitree_lidar/points@sensor_msgs/msg/PointCloud2@gz.msgs.PointCloudPacked',
             # '/velodyne_points@sensor_msgs/msg/LaserScan@gz.msgs.LaserScan',
+            # Gazebo's odometry-publisher plugin gives the *exact* model pose.
+            # It used to be bridged onto /odom, where it collided with the
+            # footprint_to_odom_ekf output (two publishers, interleaved poses).
+            # Renamed to /gazebo/odom: it is ground truth, not an estimate.
             '/odom@nav_msgs/msg/Odometry@gz.msgs.Odometry',
             '/gps/fix@sensor_msgs/msg/NavSatFix[gz.msgs.NavSat',
             '/rgb_image@sensor_msgs/msg/Image@gz.msgs.Image',
@@ -257,8 +302,29 @@ def generate_launch_description():
             '/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
             '/joint_group_effort_controller/joint_trajectory@trajectory_msgs/msg/JointTrajectory]gz.msgs.JointTrajectory',
         ],
+        remappings=[('/odom', '/gazebo/odom')],
     )
     
+    # Ground-truth bridge: the gz-sim-pose-publisher-system plugin declared in
+    # unitree_go2_gazebo.xacro publishes the exact model pose. Kept on its own
+    # topic (never on /tf) so it cannot fight the localization TF tree.
+    ground_truth_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='ground_truth_bridge',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration("ground_truth")),
+        parameters=[{'use_sim_time': use_sim_time}],
+        arguments=[
+            ['/model/', LaunchConfiguration('robot_name'),
+             '/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V'],
+        ],
+        remappings=[
+            (['/model/', LaunchConfiguration('robot_name'), '/pose'],
+             '/ground_truth/pose_v'),
+        ],
+    )
+
     # Use spawner nodes directly to handle the configuration step. (load → configure → activate)
     controller_spawner_js = TimerAction(
         period=20.0,  # Wait for Gazebo to fully initialize
@@ -317,13 +383,17 @@ def generate_launch_description():
             declare_world_init_y,
             declare_world_init_z,
             declare_world_init_heading,
-            declare_description_path, 
-            
+            declare_description_path,
+            declare_headless,
+            declare_use_gps,
+            declare_ground_truth,
+
             # Gazebo and robot nodes first
             gz_sim,
             robot_state_publisher_node,
             gazebo_spawn_robot,
             gazebo_bridge,
+            ground_truth_bridge,
             
             # CHAMP controller nodes
             quadruped_controller_node,

@@ -438,8 +438,8 @@ git fetch upstream && git merge upstream/main
 | Phase | Trạng thái | Kết quả kiểm chứng thật |
 |---|---|---|
 | 0 — Sanity check & baseline | ✅ XONG | `tools/phase0_sanity_check.sh`: 11/11 topic PASS; đã log CPU/RAM/GPU + RTF (~0.96 headless) |
-| 1 — GPS fusion | ✅ XONG | `go2_localization`: relay covariance, navsat_transform, global EKF, ground truth, đo ATE/RPE/lateral/drift, batch A–G |
-| 2 — LiDAR SLAM | ⚠️ MỘT PHẦN | ✅ KISS-ICP đã build + chạy + đo (bảng so sánh 3 nguồn odometry trong `docs/EXPERIMENTS.md`): ATE 6.42 m — **kém hơn EKF (0.76 m) và leg odom (1.76 m)**, nguyên nhân đã chẩn đoán (TF `base_frame` + thiếu field `time`). ✅ `pointcloud_to_scan` tự viết chạy 9.9 Hz + `slam_2d.launch.py`. ❌ slam_toolbox cần `sudo apt`. ❌ FAST-LIO2 chưa làm (cần tự sinh per-point `time`) |
+| 1 — GPS fusion | ⚠️ CẦN CHẠY LẠI | ✅ Toàn bộ pipeline + 21 run + bảng kết quả + hình. ⚠️ Cột `legodom` của ma trận đó đo một ước lượng **đứng yên** (F11: leg odometry chưa bao giờ chạy trong Gazebo). So sánh GPS↔EKF vẫn đứng vững, nhưng **config A (không GPS) và G (ablation leg odom) phải chạy lại** sau khi F11+F13 đã sửa |
+| 2 — LiDAR SLAM | ⚠️ MỘT PHẦN | ✅ **KISS-ICP chạy tốt: ATE 0.24 m, drift 0.74 %** — nguồn odometry chính xác nhất trên robot này (hơn EKF+GPS 0.76 m và leg odom 0.98 m). Cần `cloud_timestamper` (sinh field `time`, lọc 48 % điểm NaN) + world có cấu trúc đứng (`urban.sdf`); chi tiết F14. ✅ `pointcloud_to_scan` 9.9 Hz, 720 tia, 100 % hợp lệ. ❌ **slam_toolbox đã cài nhưng vẫn sai 3–5 m** — đã loại trừ scan/QoS/hệ trục/tỉ lệ/publisher trùng; còn nghi prior `odom→base_link` qua EKF yaw hỏng của CHAMP (F10). ❌ FAST-LIO2 chưa làm (giờ khả thi vì đã có field `time`) |
 | 3 — Perception / depth | ✅ XONG | `depth_verify` PASS (fx=fy=347.3, cx=320, cy=240, 32FC1, TF optical frame OK); `clip.far` 10→20 m; thêm noise depth thực tế; `detection_range` → `Detection3DArray`; YOLO node tuỳ chọn |
 | 4 — GoVoice trong sim | ✅ XONG | Parser tiếng Việt (không dấu/có dấu/HOA đều được), safety layer 4 tầng, fuzz 5000 câu PASS, veto vật cản xác nhận, latency median 30 ms / p95 88 ms |
 
@@ -447,7 +447,7 @@ git fetch upstream && git merge upstream/main
 
 | Phase | Trạng thái | Ghi chú |
 |---|---|---|
-| 5 — Nav2 | ⚠️ CẤU HÌNH XONG, chưa chạy được | `go2_navigation/config/nav2_params.yaml` (RPP + global costmap dạng rolling + voxel layer từ D455 + trần vận tốc dưới gait), `gps_waypoint_follower` dùng service `/fromLL`. Máy chưa cài Nav2 |
+| 5 — Nav2 | ⚠️ CHẠY ĐƯỢC, CHƯA TỚI ĐÍCH | ✅ Đã cài, lên sạch (9 bond, 0 lỗi) sau hai bản vá F15: bổ sung 14 plugin BT thiếu + bringup hai giai đoạn (lifecycle_manager gọi `change_state` 1.3 ms sau khi khởi động server, trước cả khi service tồn tại). ✅ Nhận goal, lập path, **lái robot đi thật 7.3 m**. ❌ Không dừng đúng đích: tới gần nhất 1.81 m rồi vọt qua 4.54 m → phải tune controller (robot quay thực 0.25 rad/s so với lệnh 0.4). ❌ `gps_waypoint_follower` (service `/fromLL`) chưa chạy thử end-to-end. ❌ BT recovery riêng cho quadruped chưa làm |
 | 6 — Sim-to-real bridge | ✅ KHUNG XONG | `go2_bringup`: `interfaces.yaml` (canonical topic/frame + backend `sim` / `go2_ros2_sdk` / `unitree_sdk2`), `topic_adapter` (generic theo type), `interface_check` (chạy trên sim: 10/10 topic + 6/6 frame OK). Chạy `interface_check` trên robot thật rồi diff hai báo cáo = đo reality gap ở mức interface |
 | 7 — 3DGS + scene graph | ❌ CHƯA LÀM | Đây là hướng nghiên cứu, không phải việc code được trong một lượt. Nền tảng đã sẵn: ground truth pose chính xác + `/d455/points` + `Detection3DArray` |
 | 8 — Multi-robot / scenario | ⚠️ MỘT PHẦN | ✅ `tools/make_worlds.py`: world địa hình (cầu thang 8 bậc × 10 cm, dốc, cột) + domain randomization (ánh sáng, ma sát µ∈[0.35,1.2], bố trí vật cản, theo seed). ❌ Multi-robot **chưa làm**: `unitree_go2_launch.py` hard-code tên topic trong bridge, chỉ có một `controller_manager`, TF không có prefix — phải sửa upstream chứ không chỉ thêm launch arg |
@@ -458,10 +458,41 @@ Phase 0 PASS trước khi làm Phase 1; Phase 1 chỉ được coi là chạy đ
 `/odometry/global` bám ground truth thật (ATE 0.94 m ở lần chạy kiểm chứng 70 s,
 so với 1.73 m của leg odometry và 1.21 m của GPS thô).
 
-## Cần quyền sudo (một lệnh, mở khoá Phase 2 + Phase 5)
+## Phụ thuộc hệ thống — ĐÃ CÀI XONG (18/08/2026)
 
 ```bash
-sudo apt install -y ros-humble-slam-toolbox ros-humble-pointcloud-to-laserscan \
-                    ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-nav2-smac-planner
+sudo apt install -y ros-humble-slam-toolbox ros-humble-navigation2 \
+                    ros-humble-nav2-bringup ros-humble-nav2-smac-planner python3-pip
+pip install --user evo          # v1.37.0, để đối chứng số liệu ATE/RPE
+```
+
+Còn nên chạy một lần để Gazebo không tự nâng cấp giữa chừng:
+
+```bash
 sudo apt-mark hold ros-humble-ros-gzharmonic*
 ```
+
+KISS-ICP build từ nguồn; Sophus của nó cần CMake ≥ 3.24 mà Ubuntu 22.04 chỉ có
+3.22, nên đã cài CMake 3.28.6 vào `~/.local/opt` (không cần sudo) — xem STACK.md.
+
+## Việc còn lại, xếp theo giá trị
+
+1. **Chạy lại ma trận thí nghiệm** (21 run, ~70 phút) — leg odometry giờ mới thật
+   sự hoạt động, nên config A và G mới có nghĩa, và cột `legodom` mới đo đúng.
+   `ros2 run go2_localization run_experiments -- --seeds 3` rồi `--aggregate`.
+2. **Đối chứng bằng `evo`** — file TUM đã sẵn: `evo_ape tum gt.tum ekf.tum -va`.
+   Số liệu tự viết trùng với công cụ chuẩn thì mới dùng được cho bài báo.
+3. **Sửa 2D SLAM** — nghi can còn lại là prior `odom→base_link` (F10 chưa sửa ở
+   `footprint_to_odom_ekf` của CHAMP) và độ phân giải scan.
+4. **Tune Nav2 controller** để robot dừng đúng đích, rồi chạy thử GPS waypoint
+   qua `/fromLL`.
+5. **FAST-LIO2** — giờ khả thi vì `cloud_timestamper` đã sinh field `time`; cần
+   `livox_ros_driver2` dù không dùng Livox. Xong thì bảng so sánh 2.6 đủ 4 dòng.
+6. **Phase 3.2/3.3 còn thiếu**: thêm vật thể có ý nghĩa vào world để YOLO có gì
+   mà detect, và chạy `detection_range` với model thật (`pip install ultralytics`)
+   để đo sai số ước lượng khoảng cách so với ground truth của Gazebo.
+7. **Phase 6 phần đo reality gap** — chạy `interface_check` trên Go2 thật rồi
+   diff với báo cáo sim. Cần phần cứng.
+8. **Phase 7 (3DGS + scene graph)** và **Phase 8 (multi-robot)** — chưa động tới;
+   multi-robot đòi sửa upstream (bridge hard-code tên topic, một
+   `controller_manager` duy nhất, TF không prefix).

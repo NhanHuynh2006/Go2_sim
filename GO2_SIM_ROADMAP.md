@@ -438,7 +438,7 @@ git fetch upstream && git merge upstream/main
 | Phase | Trạng thái | Kết quả kiểm chứng thật |
 |---|---|---|
 | 0 — Sanity check & baseline | ✅ XONG | `tools/phase0_sanity_check.sh`: 11/11 topic PASS; đã log CPU/RAM/GPU + RTF (~0.96 headless) |
-| 1 — GPS fusion | ✅ XONG | Pipeline đầy đủ + ma trận **10 config × 5 seed = 50 run** (thêm H/I/J dùng `odom_degrader` để odometry giống phần cứng thật). Leg odometry sim chỉ drift 0.6 %/quãng đường — quá hoàn hảo, nên phải mô phỏng sai số thật thì so sánh mới có ý nghĩa (F19) |
+| 1 — GPS fusion | ✅ XONG | Ma trận **50 run (10 config × 5 seed), 0 lỗi, 3 h**. Kết quả ngược với kỳ vọng ban đầu: trên sim thô, fusion GPS **làm xấu đi** ở mọi mức nhiễu vì leg odometry chỉ drift ~1 %. Với odometry suy giảm giống phần cứng (config H/I/J): **không cần GPS, chỉ IMU + odometry hỏng → 0.132 m** (từ 1.059 m), có GPS tốt → 0.587 m (thấp hơn cả hai đầu vào). Đối chứng `evo` lệch dưới 1 mm |
 | 2 — LiDAR SLAM | ✅ XONG | **Bảng 4 nguồn odometry (mục 2.6): FAST-LIO2 0.022 m < leg odom 0.090 m < KISS-ICP 0.183 m < EKF+GPS 0.773 m < GPS thô 1.030 m.** 2D slam_toolbox 0.086 m ATE / 0.55° yaw, map 608 m². Cả ba đều cần `cloud_timestamper` (sinh field `time`, bỏ 48 % điểm NaN) + world có cấu trúc đứng. FAST-LIO2 build từ nguồn qua Livox-SDK2 + livox_ros_driver2 + pcl_ros, không cần sudo |
 | 3 — Perception / depth | ✅ XONG (có số đo) | `depth_verify` PASS (fx=fy=347.3, cx=320, cy=240, 32FC1, TF optical frame OK); `clip.far` 10→20 m; thêm noise depth thực tế; `detection_range` → `Detection3DArray`. **Đã đo sai số thật** trong `worlds/detection.sdf`: lệch khoảng cách −0.08…−0.13 m ở 3.5 m (rms 0.18 m), lệch ngang 0.27–0.36 m → bounding box mới là yếu tố giới hạn, không phải depth |
 | 4 — GoVoice trong sim | ✅ XONG | Parser tiếng Việt (không dấu/có dấu/HOA đều được), safety layer 4 tầng, fuzz 5000 câu PASS, veto vật cản xác nhận, latency median 30 ms / p95 88 ms |
@@ -501,8 +501,7 @@ KISS-ICP build từ nguồn; Sophus của nó cần CMake ≥ 3.24 mà Ubuntu 22
 
 ## Việc còn lại
 
-Ma trận 50 run (10 config × 5 seed) đang chạy khi tài liệu này được cập nhật; số
-liệu cuối cùng nằm trong `docs/EXPERIMENTS.md`. Ngoài ra:
+Ma trận 50 run đã chạy xong (kết quả đầy đủ trong `docs/EXPERIMENTS.md`). Còn lại:
 
 1. **Phase 6 — đo reality gap trên robot thật.** Chạy `interface_check` trên Go2
    EDU rồi diff với báo cáo sim. Cần phần cứng, không làm trong sim được.
@@ -513,3 +512,7 @@ liệu cuối cùng nằm trong `docs/EXPERIMENTS.md`. Ngoài ra:
    điều khiển thì phải fine-tune, hoặc nâng chất lượng render.
 4. **Nav2 trên địa hình dốc và cầu thang** — hiện mới kiểm chứng trên mặt phẳng
    có vật cản đứng (`urban.sdf`).
+5. **Hiệp phương sai đo thích nghi cho EKF toàn cục.** Config J cho thấy khi GPS
+   xấu (σ=3 m) mà covariance cố định thì filter tin GPS quá mức và thành ra tệ
+   hơn chính odometry của nó (2.76 m so với 1.26 m). Đây là việc chỉnh tham số,
+   không phải lỗi kiến trúc.

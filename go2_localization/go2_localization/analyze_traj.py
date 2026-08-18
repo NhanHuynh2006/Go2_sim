@@ -159,6 +159,7 @@ def aggregate(root, runs, results, primary='ekf'):
             row = {'config': cfg_id, 'source': label, 'runs': len(vals['ate_rmse']),
                    'gps_sigma': cfg.get('gps_sigma', ''), 'note': cfg.get('note', ''),
                    'use_leg_odom': cfg.get('use_leg_odom', True),
+                   'degrade_odom': bool(cfg.get('degrade_odom', False)),
                    'dropout': bool(cfg.get('launch_args', {}).get('gps_dropout',
                                                                   'false') == 'true')}
             for k, v in vals.items():
@@ -168,6 +169,7 @@ def aggregate(root, runs, results, primary='ekf'):
 
     _write_table(root, rows, primary)
     _plot_degradation(root, rows, primary)
+    _plot_odom_quality(root, rows)
     _plot_overlay(root, results, primary)
     return rows
 
@@ -205,7 +207,8 @@ def _plot_degradation(root, rows, primary):
     pts = [(float(r['gps_sigma']), r['ate_rmse_mean'], r['ate_rmse_std'])
            for r in rows
            if r['source'] == primary and str(r['gps_sigma']) not in ('', 'None')
-           and not r.get('dropout') and r.get('use_leg_odom', True)]
+           and not r.get('dropout') and r.get('use_leg_odom', True)
+           and not r.get('degrade_odom')]
     if len(pts) < 2:
         return
     pts.sort()
@@ -218,6 +221,67 @@ def _plot_degradation(root, rows, primary):
     ax.grid(alpha=0.3)
     fig.tight_layout()
     path = os.path.join(root, 'degradation_curve.png')
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f'wrote {path}')
+
+
+def _plot_odom_quality(root, rows):
+    """Fusion is only worth measuring against odometry a real robot could have.
+
+    The simulator's leg odometry drifts 1 % of path; a Go2 on concrete does far
+    worse. Configurations H, I and J degrade it (FINDINGS F19), so the same GPS
+    noise can be compared against both odometry qualities. This is the figure
+    that answers "does fusing GPS help?" — on the raw simulator it does not,
+    because there is nothing to correct.
+    """
+    def pick(source, sigma, degraded):
+        for r in rows:
+            if r['source'] != source or r.get('dropout') or not r.get('use_leg_odom', True):
+                continue
+            if bool(r.get('degrade_odom')) != degraded:
+                continue
+            if str(r['gps_sigma']) in ('', 'None'):
+                continue
+            if abs(float(r['gps_sigma']) - sigma) < 1e-6:
+                return r['ate_rmse_mean'], r['ate_rmse_std']
+        return None
+
+    sigmas = sorted({float(r['gps_sigma']) for r in rows
+                     if str(r['gps_sigma']) not in ('', 'None')
+                     and r.get('degrade_odom')})
+    if not sigmas:
+        return
+
+    labels, groups = [], {'leg odometry': [], 'EKF (GPS + IMU + odom)': []}
+    errs = {k: [] for k in groups}
+    for sigma in sigmas:
+        for degraded in (False, True):
+            odom = pick('legodom', sigma, degraded)
+            ekf = pick('ekf', sigma, degraded)
+            if odom is None or ekf is None:
+                continue
+            labels.append(f'σ={sigma:g} m\n{"degraded" if degraded else "simulator"} odom')
+            groups['leg odometry'].append(odom[0])
+            errs['leg odometry'].append(odom[1])
+            groups['EKF (GPS + IMU + odom)'].append(ekf[0])
+            errs['EKF (GPS + IMU + odom)'].append(ekf[1])
+    if not labels:
+        return
+
+    x = np.arange(len(labels))
+    width = 0.38
+    fig, ax = plt.subplots(figsize=(1.9 * len(labels) + 2.5, 4.2))
+    for i, (name, vals) in enumerate(groups.items()):
+        ax.bar(x + (i - 0.5) * width, vals, width, yerr=errs[name], capsize=4, label=name)
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel('ATE RMSE [m]')
+    ax.set_title('What GPS fusion is worth, against two odometry qualities')
+    ax.legend()
+    ax.grid(alpha=0.3, axis='y')
+    fig.tight_layout()
+    path = os.path.join(root, 'odometry_quality.png')
     fig.savefig(path, dpi=150)
     plt.close(fig)
     print(f'wrote {path}')

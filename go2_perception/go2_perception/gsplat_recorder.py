@@ -28,6 +28,7 @@ import math
 import os
 import threading
 
+import cv2
 import numpy as np
 import rclpy
 from cv_bridge import CvBridge
@@ -152,7 +153,6 @@ class GsplatRecorder(Node):
             self.get_logger().warn(f'cannot convert image: {exc}')
             return
 
-        import cv2
         name = f'frame_{len(self.frames):05d}.png'
         cv2.imwrite(os.path.join(self.img_dir, name), img)
         self.frames.append({

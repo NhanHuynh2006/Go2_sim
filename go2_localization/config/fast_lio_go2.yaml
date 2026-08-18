@@ -1,0 +1,64 @@
+# FAST-LIO2 for the simulated Go2 (Ericsii/FAST_LIO, ROS 2 Humble).
+#
+#   ros2 run go2_localization cloud_timestamper --ros-args -p use_sim_time:=true
+#   ros2 launch fast_lio mapping.launch.py \
+#       config_file:=$(ros2 pkg prefix go2_localization)/share/go2_localization/config/fast_lio_go2.yaml
+#
+# Three settings here are specific to this simulator and are the ones that break
+# FAST-LIO if copied from a Velodyne dataset config:
+#
+#  * lid_topic is /velodyne_points/points_t, not the raw cloud. gz-sensors
+#    publishes no per-point time field and leaves ~48 % of the points at inf/NaN;
+#    cloud_timestamper adds the field and drops the invalid points (FINDINGS F14).
+#  * timestamp_unit: 0 (seconds). cloud_timestamper writes float32 seconds within
+#    the sweep; a Velodyne driver would write microseconds (2).
+#  * scan_line: 16 — the model is a VLP-16, not the 32-beam default.
+/**:
+    ros__parameters:
+        feature_extract_enable: false
+        point_filter_num: 3
+        max_iteration: 4
+        filter_size_surf: 0.3
+        filter_size_map: 0.3
+        cube_side_length: 500.0
+        runtime_pos_log_enable: false
+        map_file_path: "./go2_fastlio.pcd"
+
+        common:
+            lid_topic:  "/velodyne_points/points_t"
+            imu_topic:  "/imu/data"
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 2                # Velodyne
+            scan_line: 16                # VLP-16
+            scan_rate: 10
+            timestamp_unit: 0            # seconds (cloud_timestamper)
+            blind: 1.0                   # the robot's own legs sit inside 1 m
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree: 360.0
+            det_range: 60.0
+            extrinsic_est_en: false
+            # LiDAR w.r.t. IMU, from the URDF: base_link -> velodyne_base_link
+            # (0.2, 0, 0.08) -> velodyne (0, 0, 0.0377); imu_link sits on trunk,
+            # which is base_link with identity. Axes agree, so R is identity.
+            extrinsic_T: [0.2, 0.0, 0.1177]
+            extrinsic_R: [1., 0., 0.,
+                          0., 1., 0.,
+                          0., 0., 1.]
+
+        publish:
+            path_en: true
+            scan_publish_en: true
+            dense_publish_en: false
+            scan_bodyframe_pub_en: false
+
+        pcd_save:
+            pcd_save_en: false
+            interval: -1

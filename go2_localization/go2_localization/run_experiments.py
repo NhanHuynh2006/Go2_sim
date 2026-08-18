@@ -45,12 +45,44 @@ def sweep_orphans(verbose=False, attempts=5):
     into a with-GPS run without any error being raised.
     """
     me = os.getpid()
-    for attempt in range(attempts):
-        survivors = set()
+    my_group = os.getpgid(me)
+
+    def matching():
+        """PIDs that match a sweep pattern, excluding us and already-dead ones.
+
+        Zombies are skipped: a child that has exited but has not been reaped yet
+        still shows up in pgrep and can never be killed, which used to make the
+        sweep report a dozen 'survivors' that were not running at all.
+        """
+        found = {}
         for pat in SWEEP_PATTERNS:
             out = subprocess.run(['pgrep', '-f', pat],
                                  capture_output=True, text=True).stdout.split()
-            survivors.update(int(p) for p in out if int(p) != me)
+            for raw in out:
+                pid = int(raw)
+                if pid == me or pid == my_group:
+                    continue
+                try:
+                    with open(f'/proc/{pid}/stat') as f:
+                        state = f.read().rsplit(') ', 1)[1].split(' ', 1)[0]
+                    if state == 'Z':
+                        continue
+                    with open(f'/proc/{pid}/cmdline', 'rb') as f:
+                        cmd = f.read().replace(b'\x00', b' ').decode(errors='replace')
+                except (FileNotFoundError, ProcessLookupError, IndexError):
+                    continue
+                found[pid] = cmd.strip()[:70]
+        return found
+
+    for attempt in range(attempts):
+        # Reap our own children first, so their zombies stop matching.
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            pass
+
+        survivors = matching()
         if not survivors:
             if verbose and attempt:
                 print(f'   swept {attempt} round(s), clean')
@@ -62,10 +94,12 @@ def sweep_orphans(verbose=False, attempts=5):
                 pass
         time.sleep(2.0)
 
-    left = [p for pat in SWEEP_PATTERNS
-            for p in subprocess.run(['pgrep', '-f', pat], capture_output=True,
-                                    text=True).stdout.split()]
-    print(f'   WARNING: {len(left)} process(es) survived the sweep: {left}')
+    left = matching()
+    if not left:
+        return True
+    print(f'   WARNING: {len(left)} process(es) survived the sweep:')
+    for pid, cmd in left.items():
+        print(f'      {pid}  {cmd}')
     return False
 
 

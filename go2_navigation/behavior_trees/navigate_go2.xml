@@ -1,0 +1,52 @@
+<!--
+  Recovery tree for a quadruped.
+
+  Nav2's default tree recovers with Spin -> BackUp -> Wait, in that order. Spin
+  first is a wheeled-robot habit: for a differential base, rotating in place is
+  the cheapest way to see somewhere new. On this Go2 it is the *worst* first
+  move - the gait achieves about 60 % of a commanded yaw rate, so a spin recovery
+  drifts the body sideways while the costmap thinks it is turning on the spot,
+  and the robot often ends up further into the obstacle it was escaping.
+
+  So: clear the costmaps first (free), then back straight out (a quadruped
+  reverses as well as it walks forward), wait for the costmap to refresh, and
+  only then spin - with a smaller angle than the default.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context"
+                                service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context"
+                              service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree"
+                                service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree"
+                                service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+          <BackUp backup_dist="0.4" backup_speed="0.12"/>
+          <Wait wait_duration="3"/>
+          <Spin spin_dist="1.0"/>
+        </RoundRobin>
+      </ReactiveFallback>
+
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

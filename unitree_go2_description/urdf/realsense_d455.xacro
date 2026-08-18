@@ -30,8 +30,8 @@
             <always_on>1</always_on>
             <update_rate>15</update_rate>
             <visualize>true</visualize>
-            <topic>d455</topic>
-            <gz_frame_id>d455_camera_link</gz_frame_id>
+            <topic>${p}d455</topic>
+            <gz_frame_id>${p}d455_camera_link</gz_frame_id>
         </sensor>
     </gazebo>
 

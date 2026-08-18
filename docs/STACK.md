@@ -143,7 +143,24 @@ cd ~/ros2_ws && colcon build --packages-select kiss_icp && source install/setup.
 ros2 launch go2_localization lidar_odom.launch.py log:=true run_name:=lidar_cmp
 ```
 
-**FAST-LIO2** — needs the per-point time workaround plus `livox_ros_driver2`
+**Repairing the cloud first** — `cloud_timestamper` is what makes any of the 3D
+pipelines work here. It adds the per-point `time` field (azimuth is an exact
+clock for an ideal spinning sensor) and drops the ~48 % of points that Gazebo
+leaves at inf/NaN, which KISS-ICP would otherwise copy straight into its voxel
+map:
+
+```bash
+ros2 run go2_localization cloud_timestamper --ros-args -p use_sim_time:=true
+# /velodyne_points/points -> /velodyne_points/points_t
+```
+
+Run scan matching in a world with vertical structure (`worlds/urban.sdf`); on
+flat ground 80 % of the returns are the ground plane, x, y and yaw are
+unobservable, and the solver teleports (FINDINGS F14).
+
+**FAST-LIO2** — config for this robot is `go2_localization/config/fast_lio_go2.yaml`
+(VLP-16 scan lines, `timestamp_unit: 0` for our seconds-based `time` field, and
+the LiDAR-to-IMU extrinsic read off the URDF). Still needs `livox_ros_driver2`
 (even without a Livox). `MIT-SPARK/spark-fast-lio` has the closest Velodyne
 config. Only worth it after KISS-ICP gives a baseline.
 
@@ -171,6 +188,25 @@ depth is the fastest way to build something that fails on hardware.
 `detection_range` turns `vision_msgs/Detection2DArray` + depth into
 `Detection3DArray`, using the median depth of the central part of each box, and
 publishes in the optical frame (see F7 in [FINDINGS.md](FINDINGS.md)).
+
+**Scoring the perception pipeline.** `worlds/detection.sdf` puts three stop signs
+and two footballs at coordinates recorded in
+`go2_perception/config/objects_ground_truth.json`, so the estimate can be scored
+rather than eyeballed. Gazebo Fuel was unreachable from this machine and a grey
+box is not a COCO class, so the textures are generated
+(`unitree_go2_description/materials/textures/`) — YOLOv8n reads the stop sign at
+0.95 confidence and the football at 0.52.
+
+```bash
+ros2 launch go2_localization go2_gps_sim.launch.py headless:=true \
+    world:=$(ros2 pkg prefix unitree_go2_description)/share/unitree_go2_description/worlds/detection.sdf
+ros2 launch go2_perception detection_eval.launch.py
+```
+
+`detection_eval` splits every error into **range** (what the depth measurement
+controls) and **lateral** (what the box and the intrinsics control) — a single 3D
+distance hides which half of the pipeline is wrong — and counts objects that were
+never detected and detections that match nothing.
 
 ---
 
@@ -236,6 +272,60 @@ driving.
 
 Nav2 is **not installed on this machine**, so these parameters are reviewed and
 internally consistent but not yet run end-to-end.
+
+---
+
+## Phase 7 — 3D Gaussian Splatting and a scene graph
+
+Neither of these trains a model here; both produce the input a model needs, which
+is the part a simulator is uniquely good at.
+
+**`gsplat_recorder`** writes a nerfstudio/gsplat `transforms.json` dataset:
+posed RGB frames, where the pose is ground truth rather than a COLMAP guess.
+
+```bash
+ros2 run go2_perception gsplat_recorder --ros-args -p use_sim_time:=true \
+    -p output_dir:=~/go2_gsplat/run1 -p min_translation:=0.15
+# ~/go2_gsplat/run1/{images/, transforms.json}   ->  ns-train splatfacto --data ...
+```
+
+Frames are kept only when the camera has moved (15 cm or 10° by default), and the
+pose is converted from the ROS optical convention to the OpenGL convention that
+`transforms.json` expects — getting that wrong is the usual reason a splat trains
+to mush.
+
+**`scene_graph`** turns the per-frame `Detection3DArray` into something
+persistent: objects with an id, a class, a position in `map` averaged over
+observations, and relations (`near`, `above`, `left_of` / `right_of` from the
+robot's viewpoint).
+
+```bash
+ros2 run go2_perception scene_graph --ros-args -p use_sim_time:=true \
+    -p save_path:=/tmp/go2_scene_graph.json
+ros2 topic echo /scene_graph/json --once     # /scene_graph/markers for RViz
+```
+
+An object is only exported after `min_observations` sightings, so one false
+positive does not become furniture.
+
+---
+
+## Phase 8 — several robots in one world
+
+```bash
+ros2 launch unitree_go2_sim multi_robot_launch.py robots:=3 headless:=true
+ros2 topic pub /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"
+```
+
+Each robot gets its own namespace, its own controller manager, its own CHAMP
+stack and its own TF subtree (`go2_0/base_link`, `go2_1/base_link`, ...). What
+made this impossible before, and what changed:
+
+| Blocker | Fix |
+|---|---|
+| Gazebo topics hard-coded in the xacro (`velodyne_points`, `imu/data`, `gps/fix`, `d455`, `rgb_image`) | xacro argument `robot_ns` prefixes every `<topic>` and `<gz_frame_id>`; empty (the default) leaves single-robot names byte-for-byte unchanged |
+| One `controller_manager` for the whole world | `gz_ros2_control` now takes `<ros><namespace>` from the same argument |
+| TF frames collided | `robot_state_publisher` runs with `frame_prefix`, matching the `gz_frame_id` the sensors stamp |
 
 ---
 

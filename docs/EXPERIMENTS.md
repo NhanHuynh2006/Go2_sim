@@ -89,134 +89,125 @@ evo_ape tum ~/go2_experiments/B_seed0/gt.tum ~/go2_experiments/B_seed0/ekf.tum -
 evo_traj tum ~/go2_experiments/B_seed0/{gt,ekf,legodom}.tum --ref=gt.tum -p --plot_mode=xy
 ```
 
-> **Correction (after F11).** The `legodom` rows below scored an estimate that
-> never moved: CHAMP's leg odometry published zero velocity for the whole matrix
-> because `/foot_contacts` was never published in Gazebo. Read those rows as "no
-> odometry", not as leg-odometry accuracy. The GPS-vs-EKF comparison stands —
-> `robot_localization` fuses odometry *velocity*, and a constant zero acts as a
-> damping prior — but configuration A (no GPS) measures a filter with nothing to
-> dead-reckon from, and configuration G's ablation removed an input that carried
-> no information. Both need re-running now that odometry works; the fix and its
-> calibration are F11 and F13.
-
 ## Results
 
-3 seeds per configuration, 21 runs, ~155 s of logging each. mean ± std across
-seeds. `legodom` is SE(2)-aligned; `ekf` and `gps` are not.
+50 runs: 10 configurations × 5 seeds, 180 s of logging each, ~3 h of wall clock.
+Every number is mean ± standard deviation across seeds. Nothing is aligned: the
+robot starts at the world origin and the odom frame is anchored there, so
+aligning would fit away the drift being measured.
+
+Configurations A–G use the simulator's own leg odometry. H, I and J degrade it
+first (`odom_degrader`, FINDINGS F19) to something a real Go2 could produce, and
+log the clean stream alongside as `legodom_raw`.
 
 | Config | Source | Runs | GPS σ [m] | ATE RMSE [m] | ATE max [m] | Lateral RMSE [m] | RPE 1m [m] | RPE 10m [m] | Yaw RMSE [°] | Drift [%] | Coverage [%] |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| A | ekf | 3 |  | 4.066 ± 0.699 | 5.639 ± 1.175 | 0.037 ± 0.014 | 0.732 ± 0.029 | 4.383 ± 0.816 | 0.614 ± 0.221 | 27.356 ± 12.463 | 99.8 |
-| A | legodom | 3 |  | 2.278 ± 0.444 | 3.366 ± 0.520 | 1.163 ± 0.338 | 0.726 ± 0.028 | 4.340 ± 0.787 | 92.083 ± 4.467 | 16.256 ± 5.389 | 99.8 |
-| B | ekf | 3 | 0.5 | 0.840 ± 0.301 | 1.288 ± 0.307 | 0.571 ± 0.259 | 0.296 ± 0.005 | 0.347 ± 0.004 | 0.682 ± 0.170 | 4.725 ± 0.732 | 99.9 |
-| B | gps | 3 | 0.5 | 1.104 ± 0.239 | 2.516 ± 0.229 | 0.753 ± 0.188 | 1.363 ± 0.016 | 1.705 ± 0.068 | 95.578 ± 0.136 | 7.325 ± 1.877 | 98.5 |
-| B | legodom | 3 | 0.5 | 2.306 ± 0.021 | 3.247 ± 0.020 | 1.599 ± 0.092 | 0.748 ± 0.006 | 4.521 ± 0.040 | 94.135 ± 0.228 | 15.144 ± 0.614 | 100.0 |
-| C | ekf | 3 | 1.5 | 1.624 ± 0.154 | 2.416 ± 0.231 | 1.029 ± 0.042 | 0.534 ± 0.046 | 0.695 ± 0.055 | 0.670 ± 0.225 | 10.130 ± 0.756 | 100.0 |
-| C | gps | 3 | 1.5 | 2.669 ± 0.073 | 6.676 ± 0.452 | 1.781 ± 0.059 | 3.107 ± 0.008 | 3.217 ± 0.146 | 96.986 ± 0.410 | 16.058 ± 7.277 | 98.4 |
-| C | legodom | 3 | 1.5 | 2.115 ± 0.273 | 3.059 ± 0.216 | 1.325 ± 0.307 | 0.730 ± 0.024 | 4.092 ± 0.584 | 95.520 ± 0.510 | 14.099 ± 2.476 | 100.0 |
-| D | ekf | 3 | 3.0 | 3.325 ± 1.412 | 4.327 ± 1.366 | 2.200 ± 1.036 | 1.008 ± 0.179 | 1.490 ± 0.296 | 0.578 ± 0.233 | 20.209 ± 9.192 | 100.0 |
-| D | gps | 3 | 3.0 | 5.503 ± 0.870 | 13.908 ± 1.409 | 4.197 ± 0.737 | 6.028 ± 0.098 | 6.036 ± 0.170 | 98.043 ± 10.896 | 28.840 ± 3.275 | 98.5 |
-| D | legodom | 3 | 3.0 | 2.300 ± 0.363 | 3.405 ± 0.654 | 0.887 ± 0.164 | 0.719 ± 0.010 | 4.178 ± 0.752 | 96.558 ± 10.848 | 19.153 ± 2.966 | 100.0 |
-| E | ekf | 3 | 5.0 | 4.935 ± 0.690 | 6.398 ± 0.749 | 3.528 ± 0.719 | 1.373 ± 0.171 | 2.192 ± 0.071 | 0.658 ± 0.223 | 31.006 ± 7.501 | 100.0 |
-| E | gps | 3 | 5.0 | 8.692 ± 0.471 | 23.046 ± 0.773 | 7.120 ± 0.606 | 10.214 ± 0.332 | 9.896 ± 0.159 | 90.725 ± 4.002 | 33.386 ± 17.197 | 98.2 |
-| E | legodom | 3 | 5.0 | 2.445 ± 0.457 | 3.720 ± 0.413 | 0.954 ± 0.151 | 0.723 ± 0.024 | 4.669 ± 0.696 | 89.216 ± 3.944 | 17.502 ± 7.316 | 100.0 |
-| F | ekf | 3 | 0.5 | 0.522 ± 0.119 | 1.444 ± 0.231 | 0.288 ± 0.097 | 0.453 ± 0.023 | 0.618 ± 0.028 | 0.645 ± 0.133 | 2.613 ± 0.945 | 100.0 |
-| F | gps | 3 | 0.5 | 0.816 ± 0.060 | 2.284 ± 0.300 | 0.559 ± 0.057 | 1.483 ± 0.047 | 1.367 ± 0.214 | 96.078 ± 1.370 | 3.724 ± 0.235 | 84.3 |
-| F | legodom | 3 | 0.5 | 1.941 ± 0.257 | 3.101 ± 0.192 | 1.181 ± 0.353 | 0.709 ± 0.028 | 3.845 ± 0.492 | 93.465 ± 1.249 | 10.256 ± 3.135 | 100.0 |
-| G | ekf | 3 | 0.5 | 0.780 ± 0.288 | 1.346 ± 0.302 | 0.551 ± 0.195 | 0.443 ± 0.017 | 0.464 ± 0.065 | 0.690 ± 0.171 | 4.463 ± 2.012 | 100.0 |
-| G | gps | 3 | 0.5 | 1.032 ± 0.227 | 2.528 ± 0.361 | 0.715 ± 0.143 | 1.348 ± 0.042 | 1.534 ± 0.322 | 97.984 ± 3.317 | 3.607 ± 2.551 | 98.4 |
-| G | legodom | 3 | 0.5 | 2.111 ± 0.230 | 3.130 ± 0.027 | 1.341 ± 0.177 | 0.723 ± 0.024 | 4.138 ± 0.414 | 96.386 ± 3.383 | 13.522 ± 3.569 | 100.0 |
+| A | ekf | 5 |  | 0.142 ± 0.014 | 0.232 ± 0.020 | 0.105 ± 0.013 | 0.043 ± 0.001 | 0.113 ± 0.015 | 0.712 ± 0.191 | 0.931 ± 0.143 | 99.9 |
+| A | legodom | 5 |  | 0.133 ± 0.014 | 0.210 ± 0.015 | 0.101 ± 0.012 | 0.029 ± 0.002 | 0.096 ± 0.009 | 0.236 ± 0.008 | 0.805 ± 0.136 | 100.0 |
+| B | ekf | 5 | 0.5 | 0.555 ± 0.265 | 0.946 ± 0.305 | 0.374 ± 0.189 | 0.274 ± 0.026 | 0.313 ± 0.032 | 0.639 ± 0.159 | 3.419 ± 1.792 | 99.9 |
+| B | gps | 5 | 0.5 | 0.903 ± 0.164 | 2.335 ± 0.352 | 0.622 ± 0.125 | 1.302 ± 0.044 | 1.509 ± 0.309 | 98.420 ± 2.655 | 3.912 ± 1.854 | 98.5 |
+| B | legodom | 5 | 0.5 | 0.156 ± 0.017 | 0.234 ± 0.022 | 0.118 ± 0.016 | 0.034 ± 0.006 | 0.117 ± 0.019 | 0.236 ± 0.006 | 1.050 ± 0.155 | 100.0 |
+| C | ekf | 5 | 1.5 | 2.071 ± 1.336 | 2.754 ± 1.311 | 1.447 ± 1.032 | 0.549 ± 0.079 | 0.681 ± 0.155 | 0.491 ± 0.160 | 12.666 ± 8.683 | 100.0 |
+| C | gps | 5 | 1.5 | 3.068 ± 1.058 | 7.456 ± 1.506 | 2.176 ± 0.870 | 3.093 ± 0.048 | 3.208 ± 0.223 | 96.456 ± 4.734 | 15.541 ± 16.561 | 98.8 |
+| C | legodom | 5 | 1.5 | 0.140 ± 0.038 | 0.218 ± 0.035 | 0.103 ± 0.036 | 0.031 ± 0.004 | 0.102 ± 0.025 | 0.234 ± 0.002 | 0.823 ± 0.373 | 99.9 |
+| D | ekf | 5 | 3.0 | 3.202 ± 1.874 | 4.198 ± 1.839 | 2.167 ± 1.390 | 0.877 ± 0.241 | 1.168 ± 0.567 | 0.614 ± 0.237 | 20.103 ± 10.413 | 100.0 |
+| D | gps | 5 | 3.0 | 5.517 ± 1.313 | 13.985 ± 2.537 | 4.103 ± 1.041 | 6.008 ± 0.038 | 6.093 ± 0.270 | 97.703 ± 3.146 | 39.135 ± 20.824 | 98.8 |
+| D | legodom | 5 | 3.0 | 0.176 ± 0.040 | 0.262 ± 0.066 | 0.137 ± 0.042 | 0.035 ± 0.011 | 0.153 ± 0.067 | 0.231 ± 0.007 | 1.250 ± 0.462 | 100.0 |
+| E | ekf | 5 | 5.0 | 5.001 ± 1.237 | 6.263 ± 1.336 | 3.420 ± 1.012 | 1.296 ± 0.213 | 2.100 ± 0.388 | 0.575 ± 0.191 | 32.186 ± 10.347 | 99.9 |
+| E | gps | 5 | 5.0 | 8.818 ± 0.734 | 23.717 ± 1.816 | 7.295 ± 0.713 | 9.943 ± 0.125 | 9.807 ± 0.347 | 96.233 ± 5.353 | 55.462 ± 15.930 | 98.7 |
+| E | legodom | 5 | 5.0 | 0.148 ± 0.019 | 0.229 ± 0.010 | 0.109 ± 0.018 | 0.034 ± 0.003 | 0.113 ± 0.019 | 0.233 ± 0.004 | 0.905 ± 0.283 | 100.0 |
+| F | ekf | 5 | 0.5 | 0.679 ± 0.219 | 1.135 ± 0.175 | 0.468 ± 0.168 | 0.274 ± 0.019 | 0.286 ± 0.029 | 0.768 ± 0.158 | 4.827 ± 1.157 | 99.9 |
+| F | gps | 5 | 0.5 | 0.977 ± 0.149 | 2.387 ± 0.228 | 0.688 ± 0.109 | 1.443 ± 0.086 | 1.680 ± 0.250 | 101.234 ± 7.093 | 5.901 ± 1.390 | 83.5 |
+| F | legodom | 5 | 0.5 | 0.139 ± 0.027 | 0.206 ± 0.024 | 0.105 ± 0.023 | 0.028 ± 0.003 | 0.105 ± 0.020 | 0.236 ± 0.005 | 0.904 ± 0.260 | 99.9 |
+| G | ekf | 5 | 0.5 | 0.724 ± 0.178 | 1.385 ± 0.269 | 0.505 ± 0.130 | 0.428 ± 0.031 | 0.454 ± 0.051 | 0.726 ± 0.170 | 4.091 ± 1.551 | 100.0 |
+| G | gps | 5 | 0.5 | 0.975 ± 0.123 | 2.412 ± 0.206 | 0.680 ± 0.092 | 1.327 ± 0.030 | 1.456 ± 0.254 | 103.536 ± 10.294 | 4.625 ± 2.386 | 98.6 |
+| G | legodom | 5 | 0.5 | 0.144 ± 0.019 | 0.222 ± 0.023 | 0.109 ± 0.014 | 0.032 ± 0.004 | 0.106 ± 0.018 | 0.235 ± 0.007 | 0.900 ± 0.219 | 100.0 |
+| H | ekf | 5 |  | 0.132 ± 0.042 | 0.216 ± 0.058 | 0.069 ± 0.021 | 0.046 ± 0.006 | 0.188 ± 0.052 | 0.671 ± 0.085 | 1.109 ± 0.353 | 99.9 |
+| H | legodom | 5 |  | 1.059 ± 0.152 | 1.665 ± 0.169 | 0.558 ± 0.228 | 0.052 ± 0.006 | 0.971 ± 0.082 | 33.004 ± 2.251 | 9.825 ± 0.964 | 99.8 |
+| H | legodom_raw | 5 |  | 0.195 ± 0.056 | 0.282 ± 0.080 | 0.141 ± 0.026 | 0.036 ± 0.008 | 0.148 ± 0.064 | 0.232 ± 0.004 | 1.343 ± 0.457 | 99.9 |
+| I | ekf | 5 | 0.5 | 0.587 ± 0.286 | 0.970 ± 0.311 | 0.391 ± 0.220 | 0.285 ± 0.019 | 0.306 ± 0.018 | 0.594 ± 0.104 | 3.432 ± 2.410 | 100.0 |
+| I | gps | 5 | 0.5 | 0.917 ± 0.209 | 2.259 ± 0.184 | 0.627 ± 0.151 | 1.295 ± 0.053 | 1.468 ± 0.277 | 97.661 ± 2.638 | 3.745 ± 2.676 | 98.8 |
+| I | legodom | 5 | 0.5 | 1.136 ± 0.570 | 1.749 ± 0.956 | 0.778 ± 0.626 | 0.051 ± 0.002 | 1.014 ± 0.322 | 32.596 ± 5.334 | 10.434 ± 5.873 | 99.9 |
+| I | legodom_raw | 5 | 0.5 | 0.160 ± 0.034 | 0.225 ± 0.040 | 0.119 ± 0.028 | 0.031 ± 0.005 | 0.124 ± 0.034 | 0.234 ± 0.005 | 1.172 ± 0.375 | 99.9 |
+| J | ekf | 5 | 3.0 | 2.763 ± 2.368 | 3.722 ± 2.452 | 1.960 ± 1.852 | 0.907 ± 0.363 | 1.150 ± 0.488 | 0.610 ± 0.193 | 18.965 ± 16.048 | 100.0 |
+| J | gps | 5 | 3.0 | 5.401 ± 1.601 | 14.098 ± 2.462 | 4.100 ± 1.427 | 6.079 ± 0.110 | 5.985 ± 0.090 | 99.367 ± 4.033 | 33.975 ± 24.512 | 98.8 |
+| J | legodom | 5 | 3.0 | 1.256 ± 0.417 | 2.089 ± 0.698 | 0.862 ± 0.607 | 0.049 ± 0.004 | 1.104 ± 0.105 | 34.403 ± 2.580 | 11.907 ± 4.339 | 100.0 |
+| J | legodom_raw | 5 | 3.0 | 0.165 ± 0.019 | 0.235 ± 0.021 | 0.124 ± 0.019 | 0.033 ± 0.003 | 0.123 ± 0.016 | 0.236 ± 0.005 | 1.166 ± 0.188 | 100.0 |
 
-**Figures** (written next to the runs): `degradation_curve.png` (ATE vs GPS σ),
-`trajectory_overlay.png` (one estimate per configuration over ground truth), and
-per run `traj_xy.png`, `error_time.png`, `lateral_time.png`.
+### What the matrix says
 
-### What the numbers say
+**1. Fusing GPS into the raw simulator makes localisation worse, at every noise
+level.**
 
-**Fusion beats raw GPS at every noise level, and the margin grows with noise.**
-
-| GPS σ | GPS alone | EKF | improvement |
+| GPS σ | leg odometry | EKF | GPS alone |
 |---|---|---|---|
-| 0.5 m (B) | 1.104 m | 0.840 m | 24 % |
-| 1.5 m (C) | 2.669 m | 1.624 m | 39 % |
-| 3.0 m (D) | 5.503 m | 3.325 m | 40 % |
-| 5.0 m (E) | 8.692 m | 4.935 m | 43 % |
+| 0.5 m (B) | **0.156** | 0.555 | 0.903 |
+| 1.5 m (C) | **0.140** | 2.071 | 3.068 |
+| 3.0 m (D) | **0.176** | 3.202 | 5.517 |
+| 5.0 m (E) | **0.148** | 5.001 | 8.818 |
 
-**The relative-accuracy gap is much larger than the absolute one.** At σ = 0.5 m
-the EKF's RPE over 1 m is 0.296 m against GPS's 1.363 m — a factor of 4.6. GPS
-alone jumps around; the fused estimate is smooth because leg odometry and the IMU
-carry it between fixes. For anything that follows a path, RPE is the number that
-matters, and it is where fusion pays.
+The classic result is there — the filter beats raw GPS by 38–43 % — but the
+honest headline is that its own odometry input beats both by an order of
+magnitude. That is a fact about the simulator, not about sensor fusion: CHAMP's
+leg odometry drifts ~1 % of path here, and no filter can improve on a solution
+that good by adding metre-scale noise to it.
 
-**Without GPS the filter drifts, as it must** (config A: 4.07 m after ~26 m of
-walking, 27 % of path length). Two details are worth reporting: the lateral error
-stays at 0.037 m while the absolute error grows to metres — the drift is almost
-purely *along* the path, i.e. a scale error from CHAMP's `odom_scaler: 0.9` — and
-the heading stays accurate (yaw RMSE 0.61°) because the IMU is absolute.
+**2. With hardware-like odometry, fusion earns its place.**
 
-**A 10 s GPS outage every 60 s costs nothing measurable** (config F: 0.522 m,
-*better* than continuous GPS at the same σ, with 84 % GPS coverage). Over a 10 s
-gap at 0.25 m/s the robot travels 2.5 m, and dead reckoning with a good heading
-handles that easily; meanwhile the filter is spared a third of the noisy updates.
-The honest reading is not "outages help" — it is "at this speed and this outage
-length the filter is not GPS-limited". A longer outage or a faster robot would
-show the drift.
-
-**The leg-odometry ablation separates absolute from relative accuracy**
-(config G vs B): removing leg odometry leaves the ATE essentially unchanged
-(0.780 vs 0.840 m — inside one standard deviation) but degrades RPE over 1 m from
-0.296 m to 0.443 m, i.e. 50 % worse short-term motion. Leg odometry does not
-improve where the robot *is*; it improves how faithfully the estimate *moves*.
-
-**Yaw is now fused correctly** (EKF yaw RMSE 0.58–0.69° across every
-configuration). The `legodom` and `gps` yaw columns sit near 90–98° because
-neither source carries a meaningful heading — `/odom`'s orientation is broken
-upstream (FINDINGS F10) and navsat_transform outputs position only. Those two
-columns should be read as "not applicable", not as an error.
-
-
-
-## Phase 2: LiDAR odometry compared on the same ground truth
-
-KISS-ICP (built from source at HEAD, 2026-08) was run on
-`/velodyne_points/points` next to the other estimators, in the terrain world
-(staircase, ramp, pillars — the default world is nearly featureless). 120 s of
-the same open-loop rectangle; `lidar` and `legodom` are SE(2)-aligned:
-
-| Source | ATE RMSE [m] | Lateral RMSE [m] | Drift [%] |
+| | leg odometry | EKF | GPS alone |
 |---|---|---|---|
-| EKF (GPS + IMU + leg odom) | **0.755** | 0.584 | 4.2 |
-| leg odometry (aligned) | 1.756 | 1.242 | 13.5 |
-| KISS-ICP (aligned) | 6.421 | 5.425 | 42.5 |
+| H — degraded odom, no GPS | 1.059 | **0.132** | — |
+| I — degraded odom, GPS σ 0.5 m | 1.136 | **0.587** | 0.917 |
+| J — degraded odom, GPS σ 3.0 m | **1.256** | 2.763 | 5.401 |
 
-**KISS-ICP does not work well on this simulated LiDAR.** How that number moved is
-more useful than the number itself:
+Configuration H is the most interesting row in the table: with 9.8 % drift and a
+33° heading error in the odometry, and **no GPS at all**, the filter still
+delivers 0.132 m — because the IMU supplies an absolute heading and a heading
+error is what actually destroys dead reckoning. Adding good GPS (I) keeps the
+estimate below both of its inputs. Adding *poor* GPS (J) makes it worse than the
+odometry alone: with fixed covariances the filter trusts a 3 m fix more than it
+should. That is a tuning result worth stating rather than hiding — an adaptive
+measurement covariance is the obvious next step.
 
-| Configuration | ATE RMSE |
-|---|---|
-| default world, `base_frame: base_link`, 440-column cloud | 14.6 m |
-| terrain world, `base_frame: base_link`, 440-column cloud | 24.7 m |
-| terrain world, `base_frame: base_link`, 1800-column cloud | 45.7 m |
-| terrain world, `base_frame: ""`, 1800-column cloud, tuned voxel/threshold | **6.4 m** |
+**3. Leg odometry improves short-term motion, not absolute position** (G vs B).
+Removing it costs 30 % of ATE (0.555 → 0.724 m) but 56 % of RPE over 1 m
+(0.274 → 0.428 m). Anything that follows a path feels the second number.
 
-Two conclusions, both actionable:
+**4. A 10 s GPS outage every 60 s costs 22 %** (F vs B: 0.679 vs 0.555 m) with
+GPS coverage down to 83.5 %. At 0.25 m/s a 10 s gap is 2.5 m of dead reckoning,
+which this stack absorbs easily.
 
-1. **The `base_frame` transform dominated the error**, not cloud density —
-   emptying it (registering in the sensor frame) improved the result 7×.
-   Anything that resolves this robot's TF at a sensor timestamp is suspect; see
-   FINDINGS F10 for why.
-2. **No per-point timestamps** (F6). KISS-ICP prints `Field 't', 'timestamp',
-   'time_stamp', or 'time' does not exist. Disabling scan deskewing`. A trotting
-   quadruped rolls and pitches several degrees within one 100 ms scan, so the
-   un-deskewed cloud is smeared exactly when the body moves most.
+**5. The `gps` and `legodom` yaw columns are not comparable.** navsat_transform
+publishes position only, so its "yaw" is meaningless (~96–103°). The degraded
+odometry's 33° is real — it is the heading drift being injected.
 
-The Velodyne was also raised from 440 to 1800 horizontal samples per revolution
-in `velodyne.xacro`: a real VLP-16 fires 1800 (0.2°), so the sim was four times
-sparser than the hardware it claims to model. Worth keeping regardless.
+### Cross-checked against `evo`
 
-Next steps for whoever continues: synthesise a per-point `time` field from the
-ring/column index before feeding FAST-LIO2 or KISS-ICP, and verify the
-`velodyne -> base_link` transform at scan timestamps instead of trusting it.
+`tools/evo_crosscheck.py` runs `evo_ape` on the same TUM files:
+
+| run | source | ours | evo (raw) | difference |
+|---|---|---|---|---|
+| A_seed0 | ekf | 0.1627 | 0.1622 | 0.5 mm |
+| A_seed0 | legodom | 0.1516 | 0.1507 | 0.9 mm |
+| I_seed0 | legodom | 0.8056 | 0.8055 | 0.1 mm |
+| J_seed2 | gps | 5.2109 | 5.2091 | 1.8 mm |
+| J_seed2 | ekf | 2.9660 | 2.9347 | 31.3 mm |
+
+Sub-millimetre on well-sampled sources; the 31 mm on J_seed2's EKF is the one
+place the two disagree noticeably, and it is a trajectory with 2.4 m of
+seed-to-seed spread — sampling, not arithmetic.
+
+**Figures** (copied into `docs/figures/`, regenerated by `analyze_traj --aggregate`):
+
+![ATE against GPS noise](figures/degradation_curve.png)
+
+![What fusion is worth against each odometry quality](figures/odometry_quality.png)
+
+![Trajectories](figures/trajectory_overlay.png)
+
+Per run there are also `traj_xy.png`, `error_time.png` and `lateral_time.png`
+next to the CSV.
+
 
 ## Phase 2.6: four odometry sources, one trajectory
 

@@ -23,8 +23,14 @@ canonical:
 frames:
   map: map
   odom: odom
-  base: base_footprint
+  # The frame everything navigates in. It used to be base_footprint, which is
+  # also what CHAMP's TF tree implied - but base_footprint carried the body's
+  # yaw, which broke every consumer that resolved a pose through it
+  # (docs/FINDINGS.md F17). odom -> base_link is now the dynamic edge, and
+  # base_footprint hangs off base_link as a static ground projection.
+  base: base_link
   body: base_link
+  footprint: base_footprint
   imu: imu_link
   lidar: velodyne
   camera_optical: d455_camera_depth_optical_frame

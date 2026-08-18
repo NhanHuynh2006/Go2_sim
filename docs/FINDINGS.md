@@ -3,6 +3,18 @@
 Every item below was measured on this machine (Ubuntu 22.04, ROS 2 Humble,
 Gazebo Harmonic 8.15, RTX 4060), not inferred from reading code.
 
+The three that matter most, if you read nothing else:
+
+* **F17** — one TF edge carried the robot's heading, and it silently broke leg
+  odometry, 2D SLAM, Nav2 and LiDAR odometry at once. F10 and F12 are symptoms
+  of it that were found and patched first.
+* **F11** — leg odometry never ran at all in Gazebo, because the estimator waits
+  for a topic the controller only publishes outside Gazebo. Two experiment
+  matrices were collected against a stationary estimate before this surfaced.
+* **F19** — once fixed, the simulated leg odometry is *too good* (0.6 % of path)
+  for GPS fusion to be measurable against it. Simulation flatters dead reckoning;
+  that has to be corrected for deliberately, or the experiment measures nothing.
+
 ---
 
 ## F1. The simulated GPS was ~111 000× noisier than advertised 🔴 critical
@@ -213,16 +225,15 @@ ahead of the newest TF is not dropped. After the change, on the same rectangle:
 EKF yaw error: mean 0.4 deg, max 2.9 deg   (was ~95 deg)
 ```
 
-The simulation's own `footprint_to_odom_ekf` still has the defect — its `/odom`
-orientation is meaningless. Anything downstream that needs heading should take it
-from `/odometry/global`, from `/imu/data`, or from the composed TF
-`odom -> base_link` (which *is* correct, because the missing yaw is exactly what
-the `base_footprint -> base_link` edge carries).
+That fixed the global EKF, but it treated the symptom: `footprint_to_odom_ekf`
+was still dropping the IMU, and its `/odom` orientation was still meaningless.
+**F17 is the actual cause** and fixes it at the source; read the two together.
 
 > The first full experiment matrix (21 runs) was collected before this was found
-> and had to be discarded; it is kept in `~/go2_experiments_pre_yawfix/` for
-> comparison only. Fusing "IMU yaw" that the filter silently drops is precisely
-> the kind of result that survives peer review and then fails on hardware.
+> and had to be discarded. Fusing "IMU yaw" that the filter silently drops is
+> precisely the kind of result that survives peer review and then fails on
+> hardware — and the matrix had to be discarded twice more before F11, F17 and
+> F19 were all understood.
 
 ---
 

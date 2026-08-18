@@ -47,6 +47,10 @@ ARGUMENTS = [
     # Forwarded to gps_localization.launch.py
     DeclareLaunchArgument('use_gps', default_value='true'),
     DeclareLaunchArgument('use_leg_odom', default_value='true'),
+    DeclareLaunchArgument('degrade_odom', default_value='false'),
+    DeclareLaunchArgument('odom_scale_error', default_value='0.94'),
+    DeclareLaunchArgument('odom_yaw_bias', default_value='0.3'),
+    DeclareLaunchArgument('odom_yaw_walk', default_value='0.2'),
     DeclareLaunchArgument('gps_sigma', default_value='0.5'),
     DeclareLaunchArgument('gps_sigma_v', default_value='0.8'),
     DeclareLaunchArgument('gps_dropout', default_value='false'),
@@ -61,6 +65,7 @@ ARGUMENTS = [
 ]
 
 FORWARDED = ('use_sim_time', 'use_gps', 'use_leg_odom', 'gps_sigma', 'gps_sigma_v',
+             'degrade_odom', 'odom_scale_error', 'odom_yaw_bias', 'odom_yaw_walk',
              'gps_dropout', 'dropout_start', 'dropout_duration', 'dropout_period',
              'seed', 'log', 'output_dir', 'run_name', 'log_duration')
 

@@ -27,8 +27,9 @@ bt_navigator:
     odom_topic: /odometry/global
     bt_loop_duration: 10
     default_server_timeout: 20
-    # Recovery order matters on a quadruped: see behavior_trees/navigate_go2.xml
-    default_nav_to_pose_bt_xml: $(find-pkg-share go2_navigation)/behavior_trees/navigate_go2.xml
+    # The quadruped recovery tree (behavior_trees/navigate_go2.xml) is passed in
+    # from navigation.launch.py: a plain parameter file gets no $(find-pkg-share)
+    # substitution, so the path has to be resolved by whoever launches the node.
     plugin_lib_names:
       - nav2_compute_path_to_pose_action_bt_node
       - nav2_compute_path_through_poses_action_bt_node
@@ -68,6 +69,7 @@ bt_navigator:
       - nav2_navigate_to_pose_action_bt_node
       - nav2_drive_on_heading_bt_node
       - nav2_assisted_teleop_action_bt_node
+      - nav2_smooth_path_action_bt_node
 
 controller_server:
   ros__parameters:
@@ -93,10 +95,21 @@ controller_server:
 
     FollowPath:
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      desired_linear_vel: 0.25        # gait limit is 0.3
-      lookahead_dist: 0.8
-      min_lookahead_dist: 0.4
-      max_lookahead_dist: 1.2
+      # Measured, not assumed: commanding 0.25 m/s moves this robot at 0.103 m/s
+      # and commanding 0.40 gives 0.166, after which the gait saturates. The
+      # ceiling is ~0.17 m/s, so planning for 0.25 guaranteed the controller
+      # would be wrong about where the robot would be - which is how it drove
+      # past its goal. cmd_vel_calibrator scales this back up on the way out.
+      desired_linear_vel: 0.15
+      # A *stable* carrot matters more than a close one here. With a 0.3 m
+      # lookahead on a 0.1 m planner grid, the carrot jumped between zig-zag
+      # path cells, the bearing to it flipped sign, and RPP sat in rotate-to-
+      # heading commanding +-0.5 rad/s alternately. The gait drifts backwards
+      # while it spins, so the robot walked away from the goal at 0.06 m/s
+      # without ever being told to move forward.
+      lookahead_dist: 0.7
+      min_lookahead_dist: 0.6
+      max_lookahead_dist: 1.0
       lookahead_time: 1.5
       use_velocity_scaled_lookahead_dist: true
       transform_tolerance: 0.2
@@ -111,7 +124,13 @@ controller_server:
       # The Go2 can turn on the spot; let the controller use that.
       allow_reversing: false
       use_rotate_to_heading: true
-      rotate_to_heading_min_angle: 0.6
+      # 52 deg, not 34: below this the controller steers with curvature while
+      # moving, which this robot does far better than turning on the spot.
+      rotate_to_heading_min_angle: 0.9
+      # Achievable yaw rate is ~0.31 rad/s flat out; ask for less than that so
+      # the turn finishes when the controller thinks it does.
+      rotate_to_heading_angular_vel: 0.25
+      max_angular_accel: 0.6
       max_angular_accel: 1.0
       max_robot_pose_search_dist: 10.0
 
@@ -133,6 +152,12 @@ local_costmap:
 
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
+        # Clear whatever ends up under the robot on every update. The LiDAR
+        # cannot see inside 0.75 m (that is the robot's own body), so a cell
+        # marked there by a stray ground return while the gait pitched can never
+        # be ray-traced away - and the planner then rejects every goal with
+        # "starting point in lethal space".
+        footprint_clearing_enabled: true
         enabled: true
         observation_sources: scan
         scan:
@@ -146,6 +171,7 @@ local_costmap:
 
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
+        footprint_clearing_enabled: true
         enabled: true
         publish_voxel_map: true
         origin_z: 0.0
@@ -181,13 +207,26 @@ global_costmap:
       resolution: 0.1
       # Rolling: outdoor GPS navigation has no bounded static map.
       rolling_window: true
-      width: 120
-      height: 120
+      # 120 x 120 m at 0.1 m is 1.44 M cells, and with a voxel layer on top the
+      # update thread could not keep up: costmap service calls timed out, the
+      # local costmap stopped following the robot, and the controller sat at zero
+      # velocity reporting "failed to make progress". 40 m of rolling window is
+      # eight times cheaper and still far beyond the planner's horizon here.
+      width: 40
+      height: 40
       track_unknown_space: true
-      plugins: ["obstacle_layer", "voxel_layer", "inflation_layer"]
+      # The voxel layer stays on the local costmap only: 3D voxels over a 40 m
+      # global map buy nothing that the 2D obstacle layer does not already give.
+      plugins: ["obstacle_layer", "inflation_layer"]
 
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
+        # Clear whatever ends up under the robot on every update. The LiDAR
+        # cannot see inside 0.75 m (that is the robot's own body), so a cell
+        # marked there by a stray ground return while the gait pitched can never
+        # be ray-traced away - and the planner then rejects every goal with
+        # "starting point in lethal space".
+        footprint_clearing_enabled: true
         enabled: true
         observation_sources: scan
         scan:
@@ -201,6 +240,7 @@ global_costmap:
 
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
+        footprint_clearing_enabled: true
         enabled: true
         origin_z: 0.0
         z_resolution: 0.15

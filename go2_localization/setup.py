@@ -31,6 +31,8 @@ setup(
             'waypoint_driver = go2_localization.waypoint_driver:main',
             'pointcloud_to_scan = go2_localization.pointcloud_to_scan:main',
             'cloud_timestamper = go2_localization.cloud_timestamper:main',
+            'odom_degrader = go2_localization.odom_degrader:main',
+            'slam_eval = go2_localization.slam_eval:main',
             'analyze_traj = go2_localization.analyze_traj:main',
             'run_experiments = go2_localization.run_experiments:main',
         ],

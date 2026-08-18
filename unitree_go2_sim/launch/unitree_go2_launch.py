@@ -159,6 +159,13 @@ def generate_launch_description():
         ],
     )
 
+    # Body attitude (roll, pitch, height of base_link over its footprint).
+    # It does NOT publish TF any more: it estimated the body's full orientation
+    # including yaw and put it on base_footprint -> base_link, which under
+    # REP-105 must share the robot's heading. That single edge is what made
+    # footprint_to_odom_ekf unable to use the IMU, and with it every consumer
+    # that reads a pose through TF (FINDINGS F10, F12, F17). The estimate is
+    # still published on /odom/local for anyone who wants body attitude.
     base_to_footprint_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -173,6 +180,10 @@ def generate_launch_description():
                 "ekf",
                 "base_to_footprint.yaml",
             ),
+            # After the file, not before it: later entries win, and the file
+            # says publish_tf: true. With both filters publishing, base_link had
+            # two parents and every map -> base_link lookup failed.
+            {"publish_tf": False},
         ],
         remappings=[("odometry/filtered", "odom/local")],
     )
@@ -184,7 +195,14 @@ def generate_launch_description():
         output="screen",
         parameters=[
             {"use_sim_time": use_sim_time},
-            {"base_link_frame": "base_footprint"},
+            # base_link, not base_footprint: robot_localization has to express
+            # the IMU in this frame, and imu_link -> base_link is a fully static
+            # chain, so the heading survives. Pointed at base_footprint it had to
+            # go through the dynamic (yaw-carrying) edge above, every IMU sample
+            # was dropped, and leg-odometry velocity was integrated along a
+            # heading pinned at zero - /odom walked in a straight line whatever
+            # the robot did.
+            {"base_link_frame": "base_link"},
             {"odom_frame": "odom"},
             {"world_frame": "odom"},
             {"publish_tf": True},
@@ -201,6 +219,18 @@ def generate_launch_description():
     # Go2 static frame connection (map -> odom)
     # Skipped when use_gps:=true — the global EKF of go2_localization publishes
     # map->odom itself and two publishers on the same edge make TF jump.
+    base_link_to_footprint_tf_node = Node(
+        package='tf2_ros',
+        name='base_link_to_base_footprint_tf_node',
+        executable='static_transform_publisher',
+        parameters=[{'use_sim_time': use_sim_time}],
+        arguments=[
+            '--x', '0', '--y', '0', '--z', '-0.28',
+            '--roll', '0', '--pitch', '0', '--yaw', '0',
+            '--frame-id', 'base_link', '--child-frame-id', 'base_footprint'
+        ],
+    )
+
     map_to_odom_tf_node = Node(
         package='tf2_ros',
         name='map_to_odom_tf_node',
@@ -400,6 +430,7 @@ def generate_launch_description():
             
             # TF publishers for frame connections
             map_to_odom_tf_node,
+            base_link_to_footprint_tf_node,
             
             # Controller spawners that handle the complete lifecycle
             controller_spawner_js,

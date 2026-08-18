@@ -53,3 +53,21 @@ configs:
     use_gps: true
     use_leg_odom: false
     gps_sigma: 0.5
+
+  H:
+    note: "realistic leg odometry (6 % scale error, 0.3 deg/s heading drift), no GPS"
+    use_gps: false
+    use_leg_odom: true
+    degrade_odom: true
+  I:
+    note: "realistic leg odometry + good GPS: what fusion is actually for"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 0.5
+    degrade_odom: true
+  J:
+    note: "realistic leg odometry + poor GPS (urban)"
+    use_gps: true
+    use_leg_odom: true
+    gps_sigma: 3.0
+    degrade_odom: true

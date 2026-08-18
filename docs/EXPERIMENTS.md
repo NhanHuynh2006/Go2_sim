@@ -218,42 +218,116 @@ Next steps for whoever continues: synthesise a per-point `time` field from the
 ring/column index before feeding FAST-LIO2 or KISS-ICP, and verify the
 `velodyne -> base_link` transform at scan timestamps instead of trusting it.
 
-## Phase 2 (updated): LiDAR odometry and 2D SLAM, measured after the TF fixes
+## Phase 2.6: four odometry sources, one trajectory
 
-Same ground truth, same open-loop rectangle, in `worlds/urban.sdf`.
+Same 120 s rectangle in `worlds/urban.sdf`, all five estimates logged together
+against ground truth. `kiss_icp` and `fast_lio` are SE(2)-aligned (their map
+frames start wherever the first scan landed); the others share the world origin
+and are scored raw.
 
-| Source | ATE RMSE [m] | Yaw RMSE [deg] | Drift [%] | Notes |
-|---|---|---|---|---|
-| KISS-ICP (3D, timestamped + filtered cloud) | **0.24** | — | 0.74 | two runs: 0.239, 0.256 |
-| leg odometry (after F11 + F13) | 0.98 | — | 4.7 | SE(2)-aligned |
-| slam_toolbox (2D, our scan converter) | 3.1 – 5.2 | 3.8 – 15.5 | 24 – 40 | still failing, see below |
+| Source | ATE RMSE [m] | Lateral RMSE [m] | Drift [%] |
+|---|---|---|---|
+| **FAST-LIO2** (LiDAR-inertial) | **0.022** | 0.010 | 0.21 |
+| leg odometry (CHAMP, calibrated) | 0.090 | 0.043 | 1.21 |
+| KISS-ICP (LiDAR only) | 0.183 | 0.105 | 4.25 |
+| EKF (GPS σ=0.5 m + IMU + leg odom) | 0.773 | 0.676 | 8.41 |
+| GPS alone | 1.030 | 0.891 | 14.10 |
 
-**3D works and is the best estimator on this robot** — better than the GPS-fused
-EKF (0.76 m) and four times better than leg odometry. Getting there required
-three fixes, all in F14: filter the 48 % non-finite points Gazebo emits,
-synthesise the per-point `time` field from azimuth, and give the world vertical
-structure (a flat scene leaves x, y and yaw unobservable and the solver
-teleports).
+Three things are worth stating plainly.
 
-**2D SLAM does not work yet.** Its estimate now rotates (F12 restored the body
-attitude to TF) and its yaw is reasonable, but the position still diverges to
-3-5 m. What is already ruled out: the scan itself (720 bins, 100 % valid returns,
-walls visible to 25.8 m), the QoS path, the map frame convention (the map origin
-is the robot's pose at SLAM start, so scores are computed after a rigid SE(2)
-alignment on the first sample), the odometry scale (F13) and duplicate
-`map -> odom` publishers. What is left to check: whether slam_toolbox's remaining
-prior — `odom -> base_link`, which still routes through CHAMP's
-`footprint_to_odom_ekf` and its broken yaw (F10) — is good enough for scan
-matching, and whether the 0.5 deg / 30 m scan needs a finer angular resolution.
+**Tightly-coupled LiDAR-inertial odometry wins by an order of magnitude.**
+FAST-LIO2 tracks a 10 m walk to 2.2 cm. KISS-ICP, which uses no IMU, is eight
+times worse — the difference is exactly the de-skewing and the inertial prior
+that a trotting gait needs.
+
+**The fused estimate is worse than its own odometry input here**, because the
+simulated leg odometry is unrealistically good (F19) while the GPS is honestly
+noisy: fusing a 0.5 m-noise position into a 1 % dead-reckoning solution can only
+degrade it. That is a statement about this simulator, not about GPS fusion — see
+configurations H, I and J, where the odometry is degraded to hardware-like
+quality and fusion earns its place.
+
+**Neither LiDAR pipeline runs on the raw Gazebo cloud.** Both need
+`cloud_timestamper` (per-point `time`, non-finite points dropped) and a world
+with vertical structure; on flat ground the solver slides (F14).
+
+## Phase 2.3: 2D SLAM
+
+`slam_toolbox` in the same world, scored on `map -> base_link` against ground
+truth after removing the fixed offset between the map origin and the world origin
+(`go2_localization/slam_eval`):
+
+```
+samples 1397 over 140 s, ground-truth path 14.74 m
+  ATE RMSE  0.086 m   max 0.130 m
+  yaw RMSE  0.55 deg  max 1.85 deg
+  drift     0.58 % of path
+  map       637x637 @ 0.05 m (32 x 32 m), occupied 1.00 %, mapped 608 m2
+```
+
+This was the last thing in Phase 2 to work, and it did not need a single
+slam_toolbox parameter change: it needed the TF fix in F17. Every earlier number
+(3-5 m ATE) was measuring a motion prior whose heading never moved.
 
 ## Phase 5: Nav2
 
-After the two bringup fixes in F15 the stack activates cleanly and navigation
-runs end to end: the goal is accepted, a path is planned, and the robot walks
-7.3 m under Nav2 control. It does **not** reach the goal — it passes within
-1.81 m and then overshoots to 4.54 m before the action returns. That is a
-controller-tuning problem on a robot whose commanded and actual turn rates differ
-by 40 % (0.4 rad/s commanded, ~0.25 rad/s achieved), not a bringup problem.
+Four goals in a 2.5 x 2 m square, each sent as a separate `NavigateToPose`:
+
+| leg | goal | status | final error | time |
+|---|---|---|---|---|
+| 1 | (6.27, 0.14) | SUCCEEDED | 0.52 m | 19.0 s |
+| 2 | (6.27, 2.14) | SUCCEEDED | 0.35 m | 20.1 s |
+| 3 | (3.77, 2.14) | SUCCEEDED | 0.30 m | 28.4 s |
+| 4 | (3.77, 0.14) | SUCCEEDED | 0.58 m | 19.8 s |
+
+4/4, against a goal tolerance of 0.35 m and a localisation error of the same
+order. Getting there took six independent fixes, none of them in Nav2 itself —
+they are listed in FINDINGS F20. The one that mattered most is the last: the
+controller was spinning in place because the carrot oscillated on a zig-zag grid
+path, and *this gait drifts backwards while it spins*, so the robot walked away
+from its goal at 0.06 m/s while the commanded forward speed was exactly zero.
+
+GPS waypoint following works on the same stack: two waypoints converted through
+navsat_transform's `/fromLL` moved the robot from (4.25, 0.49) to (6.78, 3.73),
+about 0.9 m from the requested point.
+
+**Measured velocity envelope** (this is what Nav2 has to plan for):
+
+| commanded | achieved | ratio |
+|---|---|---|
+| 0.25 m/s | 0.103 m/s | 41 % |
+| 0.40 m/s | 0.166 m/s | 41 % |
+| 0.60 m/s | 0.165 m/s | 27 % (saturated) |
+| 0.40 rad/s | 0.234 rad/s | 59 % |
+| 0.70 rad/s | 0.305 rad/s | 44 % |
+| 1.00 rad/s | 0.314 rad/s | 31 % (saturated) |
+
+The gait's real ceiling is ~0.17 m/s and ~0.31 rad/s. `cmd_vel_calibrator` scales
+Nav2's output by the measured 2.44x / 1.70x, clamped to the gait limits.
+
+## Phase 3.3: how good is the depth-based range estimate?
+
+`worlds/detection.sdf` holds three stop signs and two footballs at known
+coordinates; YOLOv8n reads them off the simulated camera and `detection_range`
+lifts each box to 3D. Errors are split along the line of sight (what depth
+controls) and across it (what the box and intrinsics control), measured from the
+optical frame:
+
+| object | samples | true range | range bias | range RMS | lateral |
+|---|---|---|---|---|---|
+| stop_sign_0 | 143 | 3.46 m | −0.079 m | 0.183 m | 0.271 m |
+| stop_sign_1 | 114 | 3.72 m | −0.130 m | 0.185 m | 0.299 m |
+| stop_sign_2 | 17 | 2.77 m | −0.023 m | 0.367 m | 0.334 m |
+| sports_ball_1 | 16 | 2.60 m | −0.117 m | 0.157 m | 0.362 m |
+| sports_ball_0 | 3 | 2.71 m | +0.572 m | 0.792 m | 0.444 m |
+
+Range is biased ~0.1 m short at 3.5 m (3 %), which is the object's own half
+thickness plus the box centre landing slightly off the surface; the lateral error
+is three times larger, i.e. **the bounding box, not the depth, is the limiting
+factor**. The run also produced 35 "airplane", 9 "bird" and 3 "person"
+detections at confidence 0.2 — a reminder that a detector tuned on photographs
+hallucinates on a low-fidelity render, and why the scene graph confirms an object
+only after three sightings above 0.5 confidence.
 
 
 ## Reading the numbers honestly

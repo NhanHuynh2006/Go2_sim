@@ -122,6 +122,10 @@ def build_command(cfg_id, cfg, defaults, seed, run_name, output_dir, duration):
         'seed': str(seed),
         'use_gps': str(cfg.get('use_gps', True)).lower(),
         'use_leg_odom': str(cfg.get('use_leg_odom', True)).lower(),
+        'degrade_odom': str(cfg.get('degrade_odom', False)).lower(),
+        'odom_scale_error': str(cfg.get('odom_scale_error', 0.94)),
+        'odom_yaw_bias': str(cfg.get('odom_yaw_bias', 0.3)),
+        'odom_yaw_walk': str(cfg.get('odom_yaw_walk', 0.2)),
         'gps_sigma': str(cfg.get('gps_sigma', 0.5)),
         'gps_sigma_v': str(cfg.get('gps_sigma_v', 0.8)),
         'gps_dropout': str(cfg.get('gps_dropout', False)).lower(),
@@ -241,6 +245,7 @@ def main(argv=None):
                     'gps_sigma': cfg.get('gps_sigma', '') if cfg.get('use_gps', True) else '',
                     'use_gps': cfg.get('use_gps', True),
                     'use_leg_odom': cfg.get('use_leg_odom', True),
+                    'degrade_odom': cfg.get('degrade_odom', False),
                     'duration': duration,
                     'launch_args': launch_args,
                 }, f, indent=2)

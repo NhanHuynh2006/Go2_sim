@@ -86,7 +86,11 @@ class SceneGraph(Node):
         self.declare_parameter('association_distance', 1.0)   # m
         self.declare_parameter('relation_distance', 2.5)      # m
         self.declare_parameter('min_observations', 3)
-        self.declare_parameter('min_score', 0.35)
+        # 0.5, because at 0.2-0.35 YOLOv8n hallucinates on this low-fidelity
+        # render: a tour of five objects also produced "airplane", "bird" and
+        # "person" detections, and three sightings of one of those is enough to
+        # become a permanent object in the graph.
+        self.declare_parameter('min_score', 0.5)
         self.declare_parameter('publish_period', 1.0)
         self.declare_parameter('save_path', '')
 

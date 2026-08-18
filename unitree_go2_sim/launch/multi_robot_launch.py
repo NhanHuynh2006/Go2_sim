@@ -46,6 +46,19 @@ ARGUMENTS = [
 ]
 
 
+def _delayed(ns, seconds, actions):
+    """Run actions after a delay, *inside* the robot's namespace.
+
+    PushRosNamespace applies while launch is visiting the group, and TimerAction
+    defers its children until after that visit is over - so a node created inside
+    a plain TimerAction lands in the root namespace. Both robots' CHAMP nodes
+    ended up as /quadruped_controller_node, fighting over the same topics. The
+    namespace has to be pushed again inside the timer.
+    """
+    return TimerAction(period=float(seconds),
+                       actions=[GroupAction([PushRosNamespace(ns)] + actions)])
+
+
 def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time):
     """Everything one robot needs, inside its own namespace."""
     xacro_file = os.path.join(description_pkg, 'urdf', 'unitree_go2_robot.xacro')
@@ -56,8 +69,8 @@ def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time):
                  ' robot_controllers:=', controllers]),
         value_type=str)
 
-    joints = os.path.join(sim_pkg, 'config', 'links_joints', 'joints.yaml')
-    links = os.path.join(sim_pkg, 'config', 'links_joints', 'links.yaml')
+    joints = os.path.join(sim_pkg, 'config', 'joints', 'joints.yaml')
+    links = os.path.join(sim_pkg, 'config', 'links', 'links.yaml')
     gait = os.path.join(sim_pkg, 'config', 'gait', 'gait.yaml')
     ekf_dir = os.path.join(sim_pkg, 'config', 'ros_control')
 
@@ -74,7 +87,7 @@ def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time):
                           'frame_prefix': f'{ns}/'}]),
 
         # Spawn from this namespace's own /robot_description.
-        TimerAction(period=float(3 + 2 * index), actions=[
+        _delayed(ns, 3 + 2 * index, [
             Node(package='ros_gz_sim', executable='create', output='screen',
                  arguments=['-topic', f'/{ns}/robot_description',
                             '-name', ns,
@@ -94,7 +107,7 @@ def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time):
              remappings=[(f'/{ns}/odom', f'/{ns}/gazebo/odom')],
              parameters=[common]),
 
-        TimerAction(period=float(8 + 2 * index), actions=[
+        _delayed(ns, 8 + 2 * index, [
             ExecuteProcess(cmd=['ros2', 'control', 'load_controller',
                                 '--set-state', 'active', 'joint_states_controller',
                                 '-c', f'/{ns}/controller_manager'], output='screen'),
@@ -103,7 +116,7 @@ def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time):
                                 '-c', f'/{ns}/controller_manager'], output='screen'),
         ]),
 
-        TimerAction(period=float(12 + 2 * index), actions=[
+        _delayed(ns, 12 + 2 * index, [
             Node(package='champ_base', executable='quadruped_controller_node',
                  output='screen',
                  parameters=[{**common, 'gazebo': True,

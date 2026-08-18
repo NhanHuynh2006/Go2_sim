@@ -30,8 +30,14 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 
 
-# Sources with no absolute reference get SE(2)-aligned before scoring.
-DEFAULT_ALIGN = ('legodom',)
+# Nothing is aligned by default any more. The robot spawns at the world origin
+# and the odom frame is anchored there, so leg odometry and ground truth already
+# share an origin: aligning them would fit away exactly the drift the experiment
+# is trying to measure. (It was needed only while the odometry was broken and its
+# frames were meaningless - FINDINGS F17.) Pass --align legodom to restore the
+# old behaviour, or use it for a source with no absolute reference, such as
+# KISS-ICP, whose map frame starts wherever the first scan happened to be.
+DEFAULT_ALIGN = ()
 
 
 def find_runs(root):

@@ -40,10 +40,10 @@ class CmdVelCalibrator(Node):
         super().__init__('cmd_vel_calibrator')
         self.declare_parameter('input_topic', '/cmd_vel_nav')
         self.declare_parameter('output_topic', '/cmd_vel')
-        self.declare_parameter('linear_gain', 1.6)
-        self.declare_parameter('angular_gain', 1.6)
-        self.declare_parameter('max_linear', 0.28)      # gait limit is 0.3
-        self.declare_parameter('max_angular', 0.45)     # gait limit is 0.5
+        self.declare_parameter('linear_gain', 2.44)
+        self.declare_parameter('angular_gain', 1.70)
+        self.declare_parameter('max_linear', 0.30)      # the gait's own limit
+        self.declare_parameter('max_angular', 0.50)     # the gait's own limit
         self.declare_parameter('min_linear', 0.06)      # below this the gait stalls
 
         self.kl = float(self.get_parameter('linear_gain').value)

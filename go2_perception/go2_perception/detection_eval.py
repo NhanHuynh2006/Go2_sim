@@ -15,6 +15,12 @@ object of the same class within `match_distance`, and its error decomposed into
 * **lateral error** — across it, which is dominated by the bounding box and the
   intrinsics.
 
+Ranges are measured from the **optical frame**, not from `base_link`: the camera
+sits 0.29 m ahead of the body, and scoring from the body origin charges that
+offset to the depth estimate. The residual still contains the object's own half
+thickness, because depth sees the front face while the ground truth is the
+centre - 0.03 m for the signs here, which is below the noise.
+
 Reporting only the 3D distance hides which half of the pipeline is wrong. The
 node also counts detections that match nothing (false positives) and ground-truth
 objects never detected while in view.
@@ -39,8 +45,12 @@ class DetectionEval(Node):
         self.declare_parameter('detections_topic', '/detections_3d')
         self.declare_parameter('pose_topic', '/ground_truth/odom')
         self.declare_parameter('map_frame', 'map')
+        self.declare_parameter('optical_frame', 'd455_camera_depth_optical_frame')
         self.declare_parameter('ground_truth', '')
-        self.declare_parameter('match_distance', 2.0)
+        # 3 m, because the far objects are 6-9 m away and a proportional depth
+        # error there is metres; a tighter gate would silently drop them into
+        # "matched nothing" instead of scoring them.
+        self.declare_parameter('match_distance', 3.0)
         self.declare_parameter('report_period', 10.0)
         self.declare_parameter('save_path', '')
 
@@ -50,6 +60,7 @@ class DetectionEval(Node):
         with open(path) as f:
             self.truth = json.load(f)
         self.map_frame = self.get_parameter('map_frame').value
+        self.optical_frame = self.get_parameter('optical_frame').value
         self.match_d = float(self.get_parameter('match_distance').value)
         self.save_path = os.path.expanduser(self.get_parameter('save_path').value or '')
 
@@ -71,6 +82,15 @@ class DetectionEval(Node):
     def on_pose(self, msg):
         p = msg.pose.pose.position
         self.robot = (p.x, p.y, p.z)
+
+    def sensor_position(self):
+        """Where the camera actually is, in the map frame."""
+        try:
+            t = self.buf.lookup_transform(self.map_frame, self.optical_frame,
+                                          rclpy.time.Time()).transform.translation
+            return (t.x, t.y, t.z)
+        except Exception:
+            return self.robot
 
     def _to_map(self, header, pose):
         if header.frame_id == self.map_frame:
@@ -110,11 +130,12 @@ class DetectionEval(Node):
                 continue
 
             obj = self.truth[best]
-            if self.robot is None:
+            origin = self.sensor_position()
+            if origin is None:
                 self.samples[best].append((float('nan'), float('nan'), best_d))
                 continue
             # Split the error along and across the line of sight to the truth.
-            los = (obj['x'] - self.robot[0], obj['y'] - self.robot[1], obj['z'] - self.robot[2])
+            los = (obj['x'] - origin[0], obj['y'] - origin[1], obj['z'] - origin[2])
             n = math.sqrt(sum(c * c for c in los)) or 1.0
             los = tuple(c / n for c in los)
             err = (xyz[0] - obj['x'], xyz[1] - obj['y'], xyz[2] - obj['z'])

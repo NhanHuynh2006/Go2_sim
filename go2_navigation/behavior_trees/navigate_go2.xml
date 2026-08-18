@@ -19,7 +19,15 @@
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <Sequence name="PlanAndSmooth">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+              <!-- Smooth before following. The 2D Smac planner returns a grid
+                   path whose cells zig-zag; on a 0.6 m lookahead that made the
+                   bearing to the carrot flip sign every cycle and the controller
+                   spun in place instead of driving. -->
+              <SmoothPath unsmoothed_path="{path}" smoothed_path="{path}"
+                          smoother_id="simple_smoother"/>
+            </Sequence>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context"
                                 service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>

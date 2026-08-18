@@ -151,7 +151,12 @@ void StateEstimation::publishFootprintToOdom_()
 
     rclcpp::Time current_time = clock_.now();
 
-    double vel_dt = (current_time - last_vel_time_).nanoseconds()/1e-9;
+    // Dividing by 1e-9 multiplies by a billion: this was out by a factor of
+    // 1e18, so /odom/raw integrated to ~1e16 m within a second of startup. The
+    // dead-reckoned pose was unusable, and only the twist (which is computed
+    // separately) survived - which is why the EKFs downstream, fusing velocity,
+    // still looked healthy. See FINDINGS F16.
+    double vel_dt = (current_time - last_vel_time_).nanoseconds() / 1e9;
     last_vel_time_ = current_time;
     //rotate in the z axis
     //https://en.wikipedia.org/wiki/Rotation_matrix

@@ -31,6 +31,16 @@ ARGUMENTS = [
                           description='false = drift baseline (config A): no GPS at all'),
     DeclareLaunchArgument('use_leg_odom', default_value='true',
                           description='false = ablation (config G): global EKF ignores /odom'),
+    # In simulation CHAMP's leg odometry is accurate to 0.6 % of path, which no
+    # real quadruped manages; with odometry that good, GPS fusion has nothing to
+    # correct. odom_degrader adds the scale error and heading drift a real Go2
+    # shows, so the comparison measures something that transfers to hardware.
+    DeclareLaunchArgument('degrade_odom', default_value='false'),
+    DeclareLaunchArgument('odom_scale_error', default_value='0.94'),
+    DeclareLaunchArgument('odom_yaw_bias', default_value='0.3',
+                          description='deg/s of systematic heading drift'),
+    DeclareLaunchArgument('odom_yaw_walk', default_value='0.2',
+                          description='deg/sqrt(s) of heading random walk'),
     DeclareLaunchArgument('gps_sigma', default_value='0.5',
                           description='target horizontal GPS noise [m], >= 0.5 (the SDF value)'),
     DeclareLaunchArgument('gps_sigma_v', default_value='0.8'),
@@ -98,6 +108,25 @@ def launch_setup(context, *_args, **_kwargs):
             ],
         ))
 
+    degrade = _bool(context, 'degrade_odom')
+    odom_topic = '/odom/degraded' if degrade else '/odom'
+    if degrade:
+        nodes.append(Node(
+            package='go2_localization',
+            executable='odom_degrader',
+            name='odom_degrader',
+            output='screen',
+            parameters=[{
+                'use_sim_time': use_sim_time,
+                'input_topic': '/odom',
+                'output_topic': '/odom/degraded',
+                'scale_error': float(LaunchConfiguration('odom_scale_error').perform(context)),
+                'yaw_bias_deg_s': float(LaunchConfiguration('odom_yaw_bias').perform(context)),
+                'yaw_walk_deg_sqrt_s': float(LaunchConfiguration('odom_yaw_walk').perform(context)),
+                'seed': int(LaunchConfiguration('seed').perform(context)),
+            }],
+        ))
+
     nodes.append(Node(
         package='robot_localization',
         executable='ekf_node',
@@ -107,6 +136,7 @@ def launch_setup(context, *_args, **_kwargs):
             ekf_config,
             {
                 'use_sim_time': use_sim_time,
+                'odom0': odom_topic,
                 'odom0_config': LEG_ODOM_CONFIG if use_leg_odom else NO_ODOM_CONFIG,
             },
         ],
@@ -133,6 +163,20 @@ def launch_setup(context, *_args, **_kwargs):
                 'output_dir': LaunchConfiguration('output_dir').perform(context),
                 'run_name': LaunchConfiguration('run_name').perform(context),
                 'duration': _float(context, 'log_duration'),
+                # With degradation on, the filter eats /odom/degraded, so that is
+                # the odometry whose accuracy the table should report; the clean
+                # stream is kept alongside it as `legodom_raw` to show how much
+                # was taken away.
+                'sources': ([
+                    'ekf:/odometry/global',
+                    'legodom:/odom/degraded',
+                    'legodom_raw:/odom',
+                    'gps:/odometry/gps',
+                ] if degrade else [
+                    'ekf:/odometry/global',
+                    'legodom:/odom',
+                    'gps:/odometry/gps',
+                ]),
             }],
         ))
 

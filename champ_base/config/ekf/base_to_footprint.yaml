@@ -1,7 +1,15 @@
 base_to_footprint_ekf:
   ros__parameters:
     frequency: 50.0
-    publish_tf: true
+    # This filter estimates body attitude (roll, pitch, height over the
+    # footprint) and used to publish it as base_footprint -> base_link with the
+    # yaw included. Under REP-105 base_footprint shares the robot's heading, so
+    # that edge stole the heading from odom -> base_footprint: the odometry EKF
+    # could no longer express the IMU in its own base frame, dropped every
+    # sample, and dead-reckoned along a heading pinned at zero. odom -> base_link
+    # is now owned by footprint_to_odom_ekf; this one publishes /odom/local only.
+    # (FINDINGS F17.)
+    publish_tf: false
     transform_timeout: 0.01
     transform_time_offset: 0.045
     two_d_mode: false

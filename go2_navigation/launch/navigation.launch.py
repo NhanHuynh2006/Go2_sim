@@ -36,10 +36,14 @@ ARGUMENTS = [
     DeclareLaunchArgument('autostart', default_value='true'),
     DeclareLaunchArgument('startup_delay', default_value='12.0',
                           description='seconds before activating the servers'),
+    DeclareLaunchArgument('bt_xml', default_value='',
+                          description='behaviour tree; defaults to the quadruped one'),
     DeclareLaunchArgument('calibrate_cmd_vel', default_value='true',
                           description='scale Nav2 velocity commands for gait slip'),
-    DeclareLaunchArgument('linear_gain', default_value='1.6'),
-    DeclareLaunchArgument('angular_gain', default_value='1.6'),
+    # Measured on this gait: 41 % of commanded linear speed, 59 % of commanded
+    # yaw rate (go2_navigation/cmd_vel_calibrator --calibrate reproduces it).
+    DeclareLaunchArgument('linear_gain', default_value='2.44'),
+    DeclareLaunchArgument('angular_gain', default_value='1.70'),
 ]
 
 LIFECYCLE_NODES = [
@@ -78,6 +82,7 @@ def launch_setup(context, *_args, **_kwargs):
             'ros-humble-nav2-smac-planner')))
         return actions
 
+    bt_xml = cfg('bt_xml') or os.path.join(pkg, 'behavior_trees', 'navigate_go2.xml')
     common = [{'use_sim_time': use_sim_time}, params_file]
 
     actions += [
@@ -92,7 +97,8 @@ def launch_setup(context, *_args, **_kwargs):
              name='behavior_server', output='screen', parameters=common,
              remappings=[('cmd_vel', nav_cmd_vel)]),
         Node(package='nav2_bt_navigator', executable='bt_navigator',
-             name='bt_navigator', output='screen', parameters=common),
+             name='bt_navigator', output='screen',
+             parameters=common + [{'default_nav_to_pose_bt_xml': bt_xml}]),
         Node(package='nav2_waypoint_follower', executable='waypoint_follower',
              name='waypoint_follower', output='screen', parameters=common),
         Node(package='nav2_velocity_smoother', executable='velocity_smoother',

@@ -357,6 +357,189 @@ accepts goals and drives the robot; the controller still overshoots the goal by
 
 ---
 
+## F16. CHAMP's odometry integrator was out by a factor of 10^18 🔴 critical
+
+```cpp
+double vel_dt = (current_time - last_vel_time_).nanoseconds()/1e-9;   // state_estimation.cpp:154
+```
+
+Dividing nanoseconds by 1e-9 multiplies by a billion. The intended conversion is
+`/1e9`, so every integration step used a `dt` 10^18 times too large and
+`/odom/raw` reached ~1e16 m within a second of startup:
+
+```
+/odom/raw   pos=(18480625799397376.00, -14787383421566976.00)
+```
+
+It survived because nothing consumes that pose: `footprint_to_odom_ekf` fuses the
+*twist*, which is computed separately and was fine. Anyone who plotted
+`/odom/raw` would have seen it immediately; anyone who used the filtered output
+never noticed.
+
+---
+
+## F17. One TF edge owned the robot's heading, and everything downstream failed 🔴 critical
+
+This is the root cause behind F10 and F12, and behind three separate "bugs" that
+looked unrelated.
+
+CHAMP runs two filters. `base_to_footprint_ekf` estimates body attitude and
+publishes `base_footprint -> base_link`; `footprint_to_odom_ekf` dead-reckons and
+publishes `odom -> base_footprint`. Under REP-105 `base_footprint` is the ground
+projection of the body: it carries roll, pitch and height, and **shares the
+robot's yaw**. The attitude filter was configured to fuse IMU *yaw* as well, so
+the entire global heading sat on that edge instead.
+
+The consequences, each of which was investigated separately before the cause was
+found:
+
+* `footprint_to_odom_ekf` has to express the IMU in its own base frame. Going
+  through a yaw-carrying edge subtracts exactly the heading being measured, so
+  every IMU sample was dropped and leg odometry was integrated along a heading
+  pinned at zero. `/odom` walked in a straight line whatever the robot did —
+  measured: truth turned into a rectangle ending at (4.90, 5.59), `/odom` reported
+  (10.43, 0.74).
+* slam_toolbox inherited that as its motion prior and produced a map-frame pose
+  that translated but never turned (ATE 3-5 m).
+* Nav2's costmaps and controller had the same defect.
+* KISS-ICP with `base_frame: base_link` scored 45.7 m against 6.4 m with the TF
+  path disabled.
+
+**Fix**: `footprint_to_odom_ekf` owns `odom -> base_link` directly (the IMU
+transform is then a static chain), `base_to_footprint_ekf` publishes no TF at all
+and keeps providing body attitude on `/odom/local`, and `base_footprint` becomes
+a static child of `base_link` so anything looking it up still works. After that,
+on an L-shaped test:
+
+```
+            odom estimate        ground truth
+after leg 1  (1.58, -0.05)  -7.6 deg   (1.50, -0.04)  -8.0 deg
+after turn   (1.08, -0.33)  93.6 deg   (1.05, -0.34)  93.6 deg
+after leg 2  (1.09,  1.26)  86.4 deg   (1.05,  1.24)  86.6 deg
+```
+
+4 cm and 0.2 deg after a 90 deg turn, from a filter that had been reporting a
+straight line.
+
+---
+
+## F18. A parameter dict after a parameter file silently wins 🟠
+
+Setting `publish_tf: False` in a launch file did nothing:
+
+```python
+parameters=[{'publish_tf': False}, ekf_yaml]      # the file wins
+parameters=[ekf_yaml, {'publish_tf': False}]      # the override wins
+```
+
+ROS 2 applies `parameters` in order, so anything after a YAML file overrides it —
+and anything before it is overridden. The first form left both filters publishing
+`base_footprint -> base_link` and `odom -> base_link`, giving `base_link` two
+parents; every `map -> base_link` lookup then failed and navsat_transform sat
+there logging `Could not obtain map -> base_link transform`. The same trap bit the
+KISS-ICP launch, where per-argument defaults were quietly overriding the tuned
+config file.
+
+Rule for this repo: a node either takes a config file **or** inline parameters
+for a given key, never both.
+
+---
+
+## F19. Simulated leg odometry is far too good to test GPS fusion against 🟠 methodology
+
+After F16 and F17 were fixed, leg odometry scored **0.054 m ATE over a 90 s
+walk** — 0.6 % of path. No real quadruped is anywhere near that: feet slip, the
+gait model is approximate, and a Go2 on concrete accumulates several percent of
+distance error and degrees per minute of heading error.
+
+With odometry that good, GPS fusion has nothing to correct and the experiment
+measures nothing that transfers to hardware — the fused estimate is *worse* than
+raw odometry, because GPS noise pulls a nearly perfect dead-reckoning solution
+around.
+
+**Fix**: `go2_localization/odom_degrader` injects the three errors that dominate
+on hardware — a scale error, a heading bias plus random walk, and velocity noise
+— all seeded so a configuration replays exactly. Configurations H, I and J in the
+matrix use it. With 6 % scale error and 0.3 deg/s of heading drift, odometry
+drifts 10.8 % of path, and the IMU-aided filter pulls that back to 1.2 %.
+
+---
+
+## F20. Nav2 needed six separate fixes before the robot reached a goal 🟠
+
+In order of discovery, because each one hid the next:
+
+1. **`bt_navigator` would not activate**: the default tree references BT nodes
+   that a hand-written `plugin_lib_names` list omits (`RemovePassedGoals` and a
+   dozen more).
+2. **The lifecycle manager raced its own servers**, calling `change_state` 1.3 ms
+   after spawning `controller_server` and aborting the bringup while the servers
+   configured happily. Ours starts 25 s later.
+3. **A 120 x 120 m global costmap at 0.1 m with a voxel layer** (1.44 M cells)
+   starved the update thread: costmap service calls timed out and the local
+   costmap stopped following the robot. 40 m of rolling window, obstacle layer
+   only, is eight times cheaper.
+4. **The LiDAR sees the robot**: 143 of 706 scan returns came from inside 0.7 m,
+   which the costmap marked as obstacles *underneath* the robot. The planner then
+   rejected every goal with `starting point in lethal space`. `range_min` is now
+   0.75 m, and both costmaps run `footprint_clearing_enabled` — because nothing
+   can ray-trace away a mark inside the sensor's blind radius.
+5. **The gait tilts the sensor**: slicing the height band in the sensor frame let
+   a pitching robot sweep the ground into the scan. `pointcloud_to_scan` now
+   slices in a gravity-aligned frame.
+6. **The controller span in place and drifted backwards.** With a 0.3 m lookahead
+   on a 0.1 m planner grid, the carrot jumped between zig-zag cells, the bearing
+   to it flipped sign every cycle, and RPP stayed in rotate-to-heading commanding
+   +-0.5 rad/s alternately — while the gait drifts backwards as it spins, so the
+   robot walked *away* from the goal at 0.06 m/s while `vx` was never non-zero.
+   Fixed by smoothing the path in the BT, a 0.6-1.0 m lookahead, and raising
+   `rotate_to_heading_min_angle` to 0.9 rad.
+
+Result: 4 goals out of 4 reached, 0.30-0.58 m final error, ~20 s per 2.5 m leg.
+
+---
+
+## F21. Three things stopped a second robot from existing 🟠
+
+* **Gazebo topics were global.** `velodyne_points`, `imu/data`, `gps/fix`, `d455`
+  and `rgb_image` were hard-coded in the xacro, so a second robot would publish
+  its sensor data into the first robot's topics. A `robot_ns` xacro argument now
+  prefixes every `<topic>` and `<gz_frame_id>`; empty, the single-robot names are
+  unchanged.
+* **Parameter files keyed on bare node names match nothing under a namespace.**
+  `controller_manager:` never matched `/go2_0/controller_manager`, the manager
+  came up with no controllers defined, and every spawner failed with `Error
+  loading controller`. The file is keyed `/**` and `/**/joint_group_effort_controller`.
+* **`TimerAction` breaks `PushRosNamespace`.** The namespace applies while launch
+  visits the group; a timer defers its children until after that visit, so both
+  robots' CHAMP nodes were created as `/quadruped_controller_node` and fought over
+  the same topics. Each timer now pushes the namespace again inside itself.
+
+Two robots then walk independently: commanded 0.4 m/s and 0.6 rad/s respectively,
+`go2_0` moved 3.5 m while `go2_1` turned in place.
+
+---
+
+## F22. Environment traps that cost time and are worth writing down 🟢
+
+* **`pkill -f <name>` kills the shell running it**, because the pattern matches
+  its own command line. Every sweep here uses `pkill -f '[n]ame'` instead.
+* **numpy 2 breaks every ROS binary**: `ultralytics` pulls numpy 2.x, and
+  `cv_bridge`, `rclpy` and the rest of Humble are built against 1.x, so the first
+  import fails with `AttributeError: _ARRAY_API not found`. Pin `numpy==1.26.4`.
+* **`ultralytics` also upgrades setuptools past 80**, which breaks
+  `colcon build --symlink-install` (`error: option --uninstall not recognized`).
+  Removing the user-level setuptools restores the system 59.6.0 that colcon wants.
+* **A Gazebo PBR material renders black** unless the classic `<ambient>` and
+  `<diffuse>` are given alongside the `<albedo_map>`; the map tints them rather
+  than replacing them.
+* **The camera bridge can stop while the simulation runs on.** `/rgb_image` went
+  silent on the ROS side after ~20 minutes while `gz topic -e /rgb_image` still
+  showed data. Restarting the bridge (or the launch) is the only fix found;
+  anything long-running should check its image rate rather than assume.
+
+---
+
 ## F9. Things the plan and the roadmap assumed that are not true here
 
 | Assumption in the plan | Reality |

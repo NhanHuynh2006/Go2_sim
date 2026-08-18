@@ -65,9 +65,18 @@ class GpsWaypointFollower(Node):
             raise RuntimeError('the follow_waypoints action server is not up')
         goal = FollowWaypoints.Goal()
         goal.poses = poses
-        send = self.nav.send_goal_async(
-            goal, feedback_callback=lambda fb: self.get_logger().info(
-                f'at waypoint {fb.feedback.current_waypoint}'))
+        # Nav2 sends feedback at 20 Hz; log only when the waypoint actually
+        # changes, otherwise the console fills with the same line 20 times a
+        # second and hides everything else.
+        self._last_wp = -1
+
+        def on_feedback(fb):
+            wp = fb.feedback.current_waypoint
+            if wp != self._last_wp:
+                self._last_wp = wp
+                self.get_logger().info(f'heading for waypoint {wp + 1}/{len(poses)}')
+
+        send = self.nav.send_goal_async(goal, feedback_callback=on_feedback)
         rclpy.spin_until_future_complete(self, send)
         handle = send.result()
         if not handle.accepted:

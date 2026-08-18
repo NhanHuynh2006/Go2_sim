@@ -368,6 +368,12 @@
         <visual name="visual">
           <geometry><box><size>0.06 0.75 0.75</size></box></geometry>
           <material>
+            <!-- Harmonic renders a PBR visual black unless the classic
+                 ambient/diffuse are given as well; the albedo map then tints
+                 them rather than replacing them. -->
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
             <pbr>
               <metal>
                 <albedo_map>/home/nolan/ros2_ws/src/unitree_go2_ros2/unitree_go2_description/materials/textures/stop_sign.png</albedo_map>
@@ -402,6 +408,12 @@
         <visual name="visual">
           <geometry><box><size>0.06 0.75 0.75</size></box></geometry>
           <material>
+            <!-- Harmonic renders a PBR visual black unless the classic
+                 ambient/diffuse are given as well; the albedo map then tints
+                 them rather than replacing them. -->
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
             <pbr>
               <metal>
                 <albedo_map>/home/nolan/ros2_ws/src/unitree_go2_ros2/unitree_go2_description/materials/textures/stop_sign.png</albedo_map>
@@ -436,6 +448,12 @@
         <visual name="visual">
           <geometry><box><size>0.06 0.75 0.75</size></box></geometry>
           <material>
+            <!-- Harmonic renders a PBR visual black unless the classic
+                 ambient/diffuse are given as well; the albedo map then tints
+                 them rather than replacing them. -->
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
             <pbr>
               <metal>
                 <albedo_map>/home/nolan/ros2_ws/src/unitree_go2_ros2/unitree_go2_description/materials/textures/stop_sign.png</albedo_map>
@@ -470,6 +488,12 @@
         <visual name="visual">
           <geometry><sphere><radius>0.22</radius></sphere></geometry>
           <material>
+            <!-- Harmonic renders a PBR visual black unless the classic
+                 ambient/diffuse are given as well; the albedo map then tints
+                 them rather than replacing them. -->
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
             <pbr>
               <metal>
                 <albedo_map>/home/nolan/ros2_ws/src/unitree_go2_ros2/unitree_go2_description/materials/textures/ball.png</albedo_map>
@@ -491,6 +515,12 @@
         <visual name="visual">
           <geometry><sphere><radius>0.22</radius></sphere></geometry>
           <material>
+            <!-- Harmonic renders a PBR visual black unless the classic
+                 ambient/diffuse are given as well; the albedo map then tints
+                 them rather than replacing them. -->
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
             <pbr>
               <metal>
                 <albedo_map>/home/nolan/ros2_ws/src/unitree_go2_ros2/unitree_go2_description/materials/textures/ball.png</albedo_map>

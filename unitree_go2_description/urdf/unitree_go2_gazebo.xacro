@@ -28,7 +28,10 @@
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>${robot_controllers}</parameters>
-      <robot_param_node>${p}robot_state_publisher</robot_param_node>
+      <!-- Plain name: the <ros><namespace> below already prefixes it, and
+           naming it "go2_0/robot_state_publisher" made gz_ros2_control look for
+           /go2_0/go2_0/robot_state_publisher. -->
+      <robot_param_node>robot_state_publisher</robot_param_node>
       <ros>
         <namespace>${ns}</namespace>
       </ros>

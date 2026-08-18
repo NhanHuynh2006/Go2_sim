@@ -101,7 +101,18 @@ injected on top of the 0.5 m the sensor already has), `gps_dropout`,
 * `waypoint_driver` — a fixed open-loop `/cmd_vel` schedule, so every
   configuration receives the same commanded motion.
 
-**Experiments** — see [EXPERIMENTS.md](EXPERIMENTS.md).
+* `odom_degrader` — gives the simulator's leg odometry the errors a real
+  quadruped has. Without it the odometry is accurate to 0.6 % of path, GPS fusion
+  has nothing to correct, and the experiment measures nothing that transfers to
+  hardware (FINDINGS F19).
+
+```bash
+ros2 launch go2_localization go2_gps_sim.launch.py degrade_odom:=true \
+    odom_scale_error:=0.94 odom_yaw_bias:=0.3 odom_yaw_walk:=0.2
+```
+
+**Experiments** — see [EXPERIMENTS.md](EXPERIMENTS.md). Configurations A-G use
+the simulator's own odometry; H, I and J degrade it first.
 
 ---
 
@@ -158,18 +169,56 @@ Run scan matching in a world with vertical structure (`worlds/urban.sdf`); on
 flat ground 80 % of the returns are the ground plane, x, y and yaw are
 unobservable, and the solver teleports (FINDINGS F14).
 
-**FAST-LIO2** — config for this robot is `go2_localization/config/fast_lio_go2.yaml`
-(VLP-16 scan lines, `timestamp_unit: 0` for our seconds-based `time` field, and
-the LiDAR-to-IMU extrinsic read off the URDF). Still needs `livox_ros_driver2`
+**FAST-LIO2** — the most accurate estimator on this robot (0.022 m ATE). Config
+is `go2_localization/config/fast_lio_go2.yaml`: VLP-16 scan lines,
+`timestamp_unit: 0` for our seconds-based `time` field, and the LiDAR-to-IMU
+extrinsic read off the URDF. Its dependency chain is the awkward part, and none
+of it needs root:
+
+```bash
+# 1. Livox SDK2 (livox_ros_driver2 links against it, Livox hardware or not)
+cd /tmp && git clone https://github.com/Livox-SDK/Livox-SDK2
+cd Livox-SDK2 && mkdir build && cd build
+cmake .. -DCMAKE_INSTALL_PREFIX=~/.local && make -j8 && make install
+
+# 2. the driver, for its CustomMsg type only
+cd ~/ros2_ws/src && git clone https://github.com/Livox-SDK/livox_ros_driver2
+cp livox_ros_driver2/package_ROS2.xml livox_ros_driver2/package.xml
+cd ~/ros2_ws && colcon build --packages-select livox_ros_driver2 --cmake-args \
+    -DROS_EDITION=ROS2 -DDISTRO_ROS=humble \
+    -DLIVOX_LIDAR_SDK_LIBRARY=~/.local/lib/liblivox_lidar_sdk_shared.so \
+    -DLIVOX_LIDAR_SDK_INCLUDE_DIR=~/.local/include
+
+# 3. pcl_ros (ros-humble-pcl-ros is not installed here; PCL itself is)
+cd ~/ros2_ws/src && git clone -b humble https://github.com/ros-perception/perception_pcl
+cd ~/ros2_ws && colcon build --packages-select pcl_ros
+
+# 4. FAST-LIO2 itself - with submodules, or ikd-Tree is missing and CMake says
+#    "No SOURCES given to target: fastlio_mapping"
+cd ~/ros2_ws/src && git clone --recurse-submodules https://github.com/Ericsii/FAST_LIO
+cp unitree_go2_ros2/go2_localization/config/fast_lio_go2.yaml FAST_LIO/config/go2.yaml
+cd ~/ros2_ws && colcon build --packages-select fast_lio --cmake-args -DCMAKE_BUILD_TYPE=Release
+```
+
+The old note that FAST-LIO2 needs `livox_ros_driver2`
 (even without a Livox). `MIT-SPARK/spark-fast-lio` has the closest Velodyne
 config. Only worth it after KISS-ICP gives a baseline.
 
 Compare any of them against ground truth with the same tooling:
 
 ```bash
-ros2 run go2_localization traj_logger --ros-args \
-  -p sources:="['ekf:/odometry/global','lidar:/kiss/odometry','legodom:/odom']"
+# both pipelines, the cloud repair they need, and a logger, in one command
+ros2 launch go2_localization lidar_odom.launch.py log:=true run_name:=four_way
+
+# 2D SLAM, scored through TF instead of a topic
+ros2 launch go2_localization slam_2d.launch.py
+ros2 run go2_localization slam_eval --ros-args -p use_sim_time:=true \
+    -p duration:=140.0 -p save_path:=/tmp/slam_eval.csv
 ```
+
+`slam_eval` removes the fixed offset between slam_toolbox's map origin (the
+robot's pose when SLAM started) and the world origin before scoring — without
+that it reports the offset rather than the error.
 
 ---
 
@@ -253,81 +302,40 @@ the software logic, not the controller tuning.
 ## Phase 5 — Nav2
 
 ```bash
-sudo apt install -y ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-nav2-smac-planner
-ros2 launch go2_localization go2_gps_sim.launch.py rviz:=true
+# localisation first (Nav2 needs map -> odom from somewhere)
+ros2 launch go2_localization go2_gps_sim.launch.py headless:=true \
+    world:=$(ros2 pkg prefix unitree_go2_description)/share/unitree_go2_description/worlds/urban.sdf
+
 ros2 launch go2_navigation navigation.launch.py
-ros2 run go2_navigation gps_waypoint_follower -- --lat 10.85065 --lon 106.77190
+ros2 run go2_navigation gps_waypoint_follower -- --waypoints waypoints.yaml
 ```
 
-`config/nav2_params.yaml` is tuned for this robot: Regulated Pure Pursuit
-(a quadruped pivots, it does not slip like a diff-drive), a **rolling** global
-costmap (outdoor GPS navigation has no bounded static map), a voxel layer fed by
-`/d455/points` and an obstacle layer fed by `/scan`, and velocity limits below
-the gait limits.
-
-`gps_waypoint_follower` converts lat/lon with navsat_transform's `/fromLL`
-service — the same node that anchors the map frame — so waypoints and
-localization cannot drift apart. `--dry-run` prints the map coordinates without
-driving.
-
-Nav2 is **not installed on this machine**, so these parameters are reviewed and
-internally consistent but not yet run end-to-end.
-
----
-
-## Phase 7 — 3D Gaussian Splatting and a scene graph
-
-Neither of these trains a model here; both produce the input a model needs, which
-is the part a simulator is uniquely good at.
-
-**`gsplat_recorder`** writes a nerfstudio/gsplat `transforms.json` dataset:
-posed RGB frames, where the pose is ground truth rather than a COLMAP guess.
-
-```bash
-ros2 run go2_perception gsplat_recorder --ros-args -p use_sim_time:=true \
-    -p output_dir:=~/go2_gsplat/run1 -p min_translation:=0.15
-# ~/go2_gsplat/run1/{images/, transforms.json}   ->  ns-train splatfacto --data ...
+```
+planner_server ─▶ /plan ─▶ SmoothPath ─▶ controller_server ─▶ /cmd_vel_nav
+                                          behavior_server  ─┘        │
+                                                     cmd_vel_calibrator
+                                                                     ▼
+                                                                 /cmd_vel ─▶ CHAMP
 ```
 
-Frames are kept only when the camera has moved (15 cm or 10° by default), and the
-pose is converted from the ROS optical convention to the OpenGL convention that
-`transforms.json` expects — getting that wrong is the usual reason a splat trains
-to mush.
+Everything specific to this robot is in that diagram or in the numbers below:
 
-**`scene_graph`** turns the per-frame `Detection3DArray` into something
-persistent: objects with an id, a class, a position in `map` averaged over
-observations, and relations (`near`, `above`, `left_of` / `right_of` from the
-robot's viewpoint).
+* **The servers are declared in our launch, not included from `nav2_bringup`.**
+  Its bringup gives no way to remap `cmd_vel`, and its lifecycle manager races
+  the servers it just spawned (FINDINGS F15, F20).
+* **`cmd_vel_calibrator`** scales Nav2's commands by the gait's measured
+  tracking — 41 % of a linear command, 59 % of an angular one — clamped to the
+  gait's own limits, so calibration can never become a way to exceed them.
+  `ros2 run go2_navigation cmd_vel_calibrator --calibrate` re-measures both.
+* **`behavior_trees/navigate_go2.xml`** clears costmaps and backs out before it
+  ever spins, because this gait drifts backwards while turning on the spot, and
+  it smooths the planner's grid path before following it.
+* **Costmaps**: 40 m rolling global (obstacle + inflation), 8 m local (adds the
+  depth voxel layer), `footprint_clearing_enabled` on both — the LiDAR cannot see
+  inside 0.75 m, so a stray mark under the robot can never be ray-traced away and
+  the planner rejects every goal with "starting point in lethal space".
 
-```bash
-ros2 run go2_perception scene_graph --ros-args -p use_sim_time:=true \
-    -p save_path:=/tmp/go2_scene_graph.json
-ros2 topic echo /scene_graph/json --once     # /scene_graph/markers for RViz
-```
-
-An object is only exported after `min_observations` sightings, so one false
-positive does not become furniture.
-
----
-
-## Phase 8 — several robots in one world
-
-```bash
-ros2 launch unitree_go2_sim multi_robot_launch.py robots:=3 headless:=true
-ros2 topic pub /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"
-```
-
-Each robot gets its own namespace, its own controller manager, its own CHAMP
-stack and its own TF subtree (`go2_0/base_link`, `go2_1/base_link`, ...). What
-made this impossible before, and what changed:
-
-| Blocker | Fix |
-|---|---|
-| Gazebo topics hard-coded in the xacro (`velodyne_points`, `imu/data`, `gps/fix`, `d455`, `rgb_image`) | xacro argument `robot_ns` prefixes every `<topic>` and `<gz_frame_id>`; empty (the default) leaves single-robot names byte-for-byte unchanged |
-| One `controller_manager` for the whole world | `gz_ros2_control` now takes `<ros><namespace>` from the same argument |
-| TF frames collided | `robot_state_publisher` runs with `frame_prefix`, matching the `gz_frame_id` the sensors stamp |
-
----
+Measured: 4/4 goals reached, 0.30-0.58 m final error, ~20 s per 2.5 m leg.
 
 ## Phase 6 — sim and real behind one interface
 
@@ -349,7 +357,68 @@ and non-zero rates, all 6 canonical frames resolvable.
 
 ---
 
-## Phase 8 — terrain and domain randomization
+## Phase 7 — 3D Gaussian Splatting and a scene graph
+
+Neither trains a model here; both produce the input a model needs, which is the
+part a simulator is uniquely good at.
+
+**`gsplat_recorder`** writes a nerfstudio/gsplat `transforms.json` dataset of
+posed RGB frames — ground-truth poses, not a COLMAP guess.
+
+```bash
+ros2 run go2_perception gsplat_recorder --ros-args -p use_sim_time:=true \
+    -p output_dir:=~/go2_gsplat/run1 -p min_translation:=0.15
+# ~/go2_gsplat/run1/{images/, transforms.json}  ->  ns-train splatfacto --data ...
+```
+
+Frames are kept only when the camera has moved (15 cm or 10° by default), and the
+pose is converted from the ROS optical convention to the OpenGL convention
+`transforms.json` expects — getting that wrong is the usual reason a splat trains
+to mush. Verified: 173 frames, `fx = fy = 347.3`, 85.3° horizontal field of view,
+every rotation matrix with determinant +1.
+
+**`scene_graph`** turns the per-frame `Detection3DArray` into something
+persistent: objects with an id, a class, a position in `map` averaged over
+sightings, and relations (`near`, `above`, `left_of` / `right_of` from the
+robot's viewpoint).
+
+```bash
+ros2 run go2_perception scene_graph --ros-args -p use_sim_time:=true \
+    -p save_path:=/tmp/go2_scene_graph.json
+ros2 topic echo /scene_graph/json --once      # /scene_graph/markers for RViz
+```
+
+An object is exported only after three sightings above 0.5 confidence. Measured
+in `detection.sdf`: the two most-seen objects landed at (3.99, −0.14, 0.69) and
+(5.99, 2.37, 0.67) against true (4.0, 0.0, 0.9) and (6.0, 2.5, 0.9).
+
+---
+
+## Phase 8 — several robots in one world
+
+```bash
+ros2 launch unitree_go2_sim multi_robot_launch.py robots:=3 headless:=true
+ros2 topic pub /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"
+```
+
+Each robot gets its own namespace, controller manager, CHAMP stack and TF subtree
+(`go2_0/base_link`, `go2_1/base_link`, …). What had to change, and why, is in
+FINDINGS F21:
+
+| Blocker | Fix |
+|---|---|
+| Gazebo topics hard-coded in the xacro | `robot_ns` argument prefixes every `<topic>` and `<gz_frame_id>`; empty leaves single-robot names unchanged |
+| One `controller_manager` for the world | `gz_ros2_control` takes `<ros><namespace>` from the same argument |
+| Parameter files keyed on bare node names | `ros_control.yaml` keyed `/**` and `/**/joint_group_effort_controller` |
+| TF frames collided | `robot_state_publisher` runs with `frame_prefix` |
+| `TimerAction` silently dropped the namespace | each timer pushes it again inside itself |
+
+Verified with two robots: commanded 0.4 m/s and 0.6 rad/s respectively, `go2_0`
+walked 3.5 m while `go2_1` turned in place.
+
+---
+
+## Phase 8 (continued) — terrain and domain randomization
 
 ```bash
 ./tools/make_worlds.py terrain -o unitree_go2_description/worlds/terrain.sdf
@@ -365,7 +434,6 @@ Random worlds vary lighting direction and brightness, ground friction
 (µ ∈ [0.35, 1.2]), ground colour and obstacle layout, with the spawn area kept
 clear and the geographic datum fixed so GPS results stay comparable.
 
-Multi-robot spawning is **not** implemented: `unitree_go2_launch.py` hard-codes
-topic names in the bridge, runs a single `controller_manager`, and publishes TF
-without a prefix. Namespacing all three is a real change to upstream, not a
-launch-argument away — see the roadmap notes.
+Multi-robot spawning **is** implemented — see the Phase 8 section above for
+`multi_robot_launch.py` and what had to change in the xacro, the controller
+parameter file and the launch to make it possible.

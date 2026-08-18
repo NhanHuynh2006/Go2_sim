@@ -4,3 +4,6 @@ __pycache__/
 build/
 install/
 log/
+
+# local python virtualenv, not part of the package set
+go2_sim/

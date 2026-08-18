@@ -24,6 +24,7 @@ from launch.actions import (
     IncludeLaunchDescription,
     LogInfo,
     OpaqueFunction,
+    TimerAction,
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -36,6 +37,9 @@ ARGUMENTS = [
                           description='run the point-cloud to LaserScan converter'),
     DeclareLaunchArgument('cloud_topic', default_value='/velodyne_points/points'),
     DeclareLaunchArgument('autostart', default_value='true'),
+    DeclareLaunchArgument('startup_delay', default_value='12.0',
+                          description='seconds to wait before activating the '
+                                      'Nav2 servers (they must exist first)'),
 ]
 
 
@@ -66,16 +70,46 @@ def launch_setup(context, *_args, **_kwargs):
             'ros-humble-nav2-smac-planner')))
         return actions
 
+    # Nav2's own bringup starts the servers and the lifecycle manager together,
+    # and the manager calls change_state as soon as it starts. On this machine it
+    # fired 1.3 ms after launching controller_server - before that node had even
+    # created its service - and declared "Failed to bring up all requested
+    # nodes", while the servers went on configuring quite happily. Bringing the
+    # stack up in two stages removes the race: servers first (autostart off),
+    # then a manager of our own once they exist.
     actions.append(IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(nav2_bringup, 'launch', 'navigation_launch.py')),
         launch_arguments={
             'use_sim_time': cfg('use_sim_time'),
             'params_file': params_file,
-            'autostart': cfg('autostart'),
+            'autostart': 'False',
             'use_composition': 'False',
         }.items(),
     ))
+
+    if cfg('autostart').lower() == 'true':
+        actions.append(TimerAction(period=float(cfg('startup_delay')), actions=[
+            Node(
+                package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                name='lifecycle_manager_go2', output='screen',
+                parameters=[{
+                    'use_sim_time': use_sim_time,
+                    'autostart': True,
+                    'bond_timeout': 20.0,
+                    'attempt_respawn_reconnection': True,
+                    'node_names': [
+                        'controller_server',
+                        'smoother_server',
+                        'planner_server',
+                        'behavior_server',
+                        'bt_navigator',
+                        'waypoint_follower',
+                        'velocity_smoother',
+                    ],
+                }],
+            ),
+        ]))
     return actions
 
 

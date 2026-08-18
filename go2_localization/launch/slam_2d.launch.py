@@ -65,7 +65,7 @@ def launch_setup(context, *_args, **_kwargs):
             executable='pointcloud_to_laserscan_node',
             name='pointcloud_to_laserscan',
             output='screen',
-            parameters=[dict(params, target_frame='base_footprint',
+            parameters=[dict(params, target_frame='base_link',
                              angle_min=-3.14159, angle_max=3.14159,
                              range_min=0.3, transform_tolerance=0.05)],
             remappings=[('cloud_in', cloud_topic), ('scan', scan_topic)],
@@ -90,7 +90,12 @@ def launch_setup(context, *_args, **_kwargs):
                     'use_sim_time': use_sim_time,
                     'odom_frame': 'odom',
                     'map_frame': 'map',
-                    'base_frame': 'base_footprint',
+                    # base_link, not base_footprint: on this robot CHAMP puts the
+                    # full body orientation (yaw included) on
+                    # base_footprint->base_link, so a scan expressed in
+                    # base_footprint has the robot's heading subtracted out and
+                    # scan matching never converges. Same defect as FINDINGS F10.
+                    'base_frame': 'base_link',
                     'scan_topic': scan_topic,
                     'mode': 'mapping',
                     'resolution': 0.05,

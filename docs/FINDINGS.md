@@ -226,6 +226,137 @@ the `base_footprint -> base_link` edge carries).
 
 ---
 
+## F11. CHAMP's leg odometry never worked in Gazebo — zero velocity, always 🔴 critical
+
+`/odom` reported the robot standing at the origin while it walked away:
+
+```
+/odom/raw      pos=( 0.00,  0.00)  vx=+0.000     <- leg odometry
+/odom          pos=( 0.00,  0.00)  vx=+0.000     <- CHAMP's EKF on top of it
+/gazebo/odom   pos=( 1.42, -0.04)  vx=+0.134     <- ground truth
+```
+
+`state_estimation.cpp` synchronises **two** topics before it computes anything:
+
+```cpp
+joint_states_subscriber_.subscribe(...,  "joint_states");
+foot_contacts_subscriber_.subscribe(..., "foot_contacts");
+this->sync = std::make_unique<Sync>(SyncPolicy(10), joint_states_, foot_contacts_);
+```
+
+and the controller only publishes `/foot_contacts` when it is **not** in Gazebo
+(`publish_foot_contacts_ && !in_gazebo_`), because upstream expects a Gazebo
+contact-sensor plugin to fill that topic instead. There is no such bridge in this
+Gazebo Harmonic setup, so the synchroniser never fired and the odometry callback
+never ran. The topic published at its timer rate the whole time — with a state
+that was never updated.
+
+**Fix**: publish the gait generator's stance flags in Gazebo too (the same signal
+CHAMP uses on hardware without contact sensors) and enable
+`publish_foot_contacts` in the sim launch. After the fix `/foot_contacts` runs at
+200 Hz and `/odom` follows the robot.
+
+> This invalidates the `legodom` column of the first experiment matrix: it scored
+> a stationary estimate, and an SE(2)-aligned stationary estimate simply reports
+> the radius of the trajectory (~2 m), which is exactly what the table showed.
+> The GPS-vs-EKF comparison survives — `robot_localization` fuses odometry
+> *velocity*, and zero velocity acts as a (wrong but harmless) damping prior —
+> but the no-GPS baseline and the leg-odometry ablation must be re-run.
+
+---
+
+## F12. A static `base_footprint -> base_link` silently deleted the robot's attitude 🔴 critical
+
+The sim launch ran `base_to_footprint_ekf` (which publishes a *dynamic*
+`base_footprint -> base_link` carrying body roll, pitch, yaw and height) **and** a
+static identity publisher for the same edge. tf2 gives static transforms
+priority, so the dynamic one was discarded and TF said the robot never tilts and
+never turns.
+
+Everything that reads the pose through TF was broken by this, silently:
+
+* slam_toolbox's motion prior never rotated, so its estimate drove in a straight
+  line at ~+x forever while the robot walked a rectangle;
+* Nav2's costmaps and controller had the same defect;
+* KISS-ICP with `base_frame: base_link` (45.7 m ATE) versus `base_frame: ""`
+  (6.4 m) — the 7x difference that looked like a KISS-ICP quirk was this.
+
+Topic-based consumers (the global EKF experiments) were unaffected, which is why
+it survived a whole experiment matrix.
+
+**Fix**: delete the static publisher; the EKF owns that edge.
+
+---
+
+## F13. Leg odometry underestimates distance by 1.25x 🟠
+
+With the odometry alive (F11), it is still short. Measured against ground truth
+on straight runs:
+
+```
+forward 20 s: odom=2.03 m  truth=2.53 m  ratio 1.25
+forward 15 s: odom=0.20 m  truth=0.25 m  ratio 1.24
+```
+
+Foot slip, and exactly what CHAMP's `gait.odom_scaler` is for. 0.9 * 1.25 =
+**1.125**; after the change the ratio is 0.991. Scale matters more than drift for
+anything that uses odometry as a *prior* (slam_toolbox, Nav2): a 25 % scale error
+puts the true motion outside the scan matcher's search window.
+
+---
+
+## F14. KISS-ICP does work — the world was the problem 🟢 resolved
+
+Three separate defects had to be cleared before 3D LiDAR odometry ran at all.
+
+1. **Half the cloud was NaN.** Gazebo keeps the scan grid rectangular and writes
+   inf/NaN where a beam got no return (48 % of points here). KISS-ICP's
+   `PointCloud2ToEigen` (ros/src/Utils.hpp) copies every point with no finiteness
+   check — a real Velodyne driver drops them, so nobody hits this on hardware.
+2. **No per-point `time`** (F6), so de-skewing was off on a robot that rolls and
+   pitches several degrees per 100 ms sweep.
+3. **The scene was flat.** In the terrain world 81.6 % of returns came from the
+   ground plane at ~2 m and 2.4 % from anything above body height. A plane
+   constrains z, roll and pitch and leaves x, y and yaw free, so the solver slid
+   along the ground: per-scan jumps up to 1.9 m (38 m/s) and 375 m of path where
+   the robot walked 13 m. Standing still it was stable to 0.16 m over 33 s —
+   the failure was geometric, not numerical.
+
+`go2_localization/cloud_timestamper` fixes 1 and 2 (azimuth is an exact clock for
+an ideal spinning sensor), and `worlds/urban.sdf` fixes 3 with walls, blocks and
+pillars around the test rectangle:
+
+| Configuration | ATE RMSE |
+|---|---|
+| terrain world, raw cloud, `base_frame: base_link` | 24.7 m |
+| terrain world, denser cloud (1800 columns) | 45.7 m |
+| terrain world, `base_frame: ""`, tuned | 6.4 m |
+| **urban world, timestamped + finite-filtered cloud** | **0.24 m** (0.74 % drift) |
+
+Two runs of the last configuration gave 0.239 m and 0.256 m.
+
+---
+
+## F15. Nav2 fails its own bringup race, and its default BT needs plugins nobody lists 🟠
+
+Two independent startup defects on a stock Humble install:
+
+* `bt_navigator` refused to activate with `Node not recognized: RemovePassedGoals`
+  — the default `navigate_to_pose` tree references a dozen BT nodes that a
+  hand-written `plugin_lib_names` list usually omits.
+* `lifecycle_manager` called `change_state` on `controller_server` **1.3 ms**
+  after launching it, before the node had created the service, and declared
+  `Failed to bring up all requested nodes` — while the servers went on
+  configuring perfectly happily.
+
+**Fix**: list the full plugin set, and bring the stack up in two stages —
+Nav2's servers with `autostart: False`, then our own lifecycle manager 12 s later
+(`startup_delay`). After that the stack activates cleanly (9 bonds, no errors),
+accepts goals and drives the robot; the controller still overshoots the goal by
+~4.5 m, which is tuning, not bringup.
+
+---
+
 ## F9. Things the plan and the roadmap assumed that are not true here
 
 | Assumption in the plan | Reality |

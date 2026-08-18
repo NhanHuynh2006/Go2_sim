@@ -3,7 +3,12 @@
     gait:
       knee_orientation : ">>"
       pantograph_leg : false
-      odom_scaler: 0.9
+      # Calibrated against Gazebo ground truth on this robot: with 0.9 the leg
+      # odometry reported 2.03 m where the robot had walked 2.53 m, and 0.20 m
+      # where it walked 0.25 m - a steady 1.25x underestimate from foot slip.
+      # 0.9 * 1.25 = 1.125. Anything that uses odometry as a motion prior
+      # (slam_toolbox, Nav2) is sensitive to this scale, not just the drift.
+      odom_scaler: 1.125
       max_linear_velocity_x : 0.3
       max_linear_velocity_y : 0.25
       max_angular_velocity_z : 0.5

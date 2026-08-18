@@ -132,14 +132,14 @@ def generate_launch_description():
             {"gazebo": True},
             {"publish_joint_states": True},
             {"publish_joint_control": True},
-            {"publish_foot_contacts": False},
+            {"publish_foot_contacts": True},
             {"joint_controller_topic": "joint_group_effort_controller/joint_trajectory"},
             {"urdf": robot_urdf},
             joints_config,
             links_config,
             gait_config,
             {"hardware_connected": False},
-            {"publish_foot_contacts": False},
+            {"publish_foot_contacts": True},
             {"close_loop_odom": True},
         ],
         remappings=[("/cmd_vel/smooth", "/cmd_vel")],
@@ -214,18 +214,13 @@ def generate_launch_description():
         ],
     )
     
-    # Go2 URDF connection (base_footprint -> base_link)  
-    base_footprint_to_base_link_tf_node = Node(
-        package='tf2_ros',
-        name='base_footprint_to_base_link_tf_node',
-        executable='static_transform_publisher',
-        parameters=[{'use_sim_time': use_sim_time}],
-        arguments=[
-            '--x', '0', '--y', '0', '--z', '0',
-            '--roll', '0', '--pitch', '0', '--yaw', '0',
-            '--frame-id', 'base_footprint', '--child-frame-id', 'base_link'
-        ],
-    )
+    # base_footprint -> base_link is published by base_to_footprint_ekf above.
+    # A static identity publisher used to run alongside it, and tf2 gives static
+    # transforms priority, so the dynamic edge was thrown away: body roll, pitch,
+    # yaw and height never reached TF. Everything that reads the robot's pose
+    # through TF - slam_toolbox, Nav2's costmaps, any LiDAR odometry with a
+    # base_frame - then saw a robot that translates but never turns. Topic-based
+    # consumers were unaffected, which is why this survived so long.
 
     rviz2 = Node(
         package='rviz2',
@@ -405,7 +400,6 @@ def generate_launch_description():
             
             # TF publishers for frame connections
             map_to_odom_tf_node,
-            base_footprint_to_base_link_tf_node,
             
             # Controller spawners that handle the complete lifecycle
             controller_spawner_js,

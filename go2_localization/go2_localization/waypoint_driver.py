@@ -33,6 +33,9 @@ class WaypointDriver(Node):
         self.declare_parameter('settle_time', 5.0)       # s standing still first
         self.declare_parameter('publish_rate', 20.0)     # Hz
         self.declare_parameter('cmd_topic', '/cmd_vel')
+        # Exit once the schedule is done, so a finished run cannot publish over
+        # the next one.
+        self.declare_parameter('shutdown_when_done', True)
 
         self.v = float(self.get_parameter('linear_speed').value)
         self.w = float(self.get_parameter('angular_speed').value)
@@ -45,6 +48,9 @@ class WaypointDriver(Node):
         self.total = sum(seg[0] for seg in self.plan)
         self.t0 = None
         self.finished = False
+        self.stop_at = 0.0
+        self.shutdown_when_done = bool(
+            self.get_parameter('shutdown_when_done').value)
         self.timer = self.create_timer(1.0 / self.rate, self.tick)
 
         self.get_logger().info(
@@ -103,7 +109,16 @@ class WaypointDriver(Node):
                 self.finished = True
                 self.get_logger().info(f'schedule complete after {elapsed:.1f} s')
                 self.done_pub.publish(Bool(data=True))
-            self.pub.publish(Twist())
+                self.pub.publish(Twist())
+                self.stop_at = now
+            # Keep publishing the stop for a moment so it is not missed, then go
+            # quiet. A finished driver that keeps publishing zeros outlives its
+            # run and fights the next one: three of these were alive at once here
+            # and pinned the robot in place for a whole experiment.
+            elif now - self.stop_at < 1.0:
+                self.pub.publish(Twist())
+            elif self.shutdown_when_done:
+                raise SystemExit
             return
 
         self.pub.publish(cmd)

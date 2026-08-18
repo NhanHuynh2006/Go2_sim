@@ -30,6 +30,7 @@ setup(
             'traj_logger = go2_localization.traj_logger:main',
             'waypoint_driver = go2_localization.waypoint_driver:main',
             'pointcloud_to_scan = go2_localization.pointcloud_to_scan:main',
+            'cloud_timestamper = go2_localization.cloud_timestamper:main',
             'analyze_traj = go2_localization.analyze_traj:main',
             'run_experiments = go2_localization.run_experiments:main',
         ],

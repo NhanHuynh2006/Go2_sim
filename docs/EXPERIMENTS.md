@@ -89,6 +89,16 @@ evo_ape tum ~/go2_experiments/B_seed0/gt.tum ~/go2_experiments/B_seed0/ekf.tum -
 evo_traj tum ~/go2_experiments/B_seed0/{gt,ekf,legodom}.tum --ref=gt.tum -p --plot_mode=xy
 ```
 
+> **Correction (after F11).** The `legodom` rows below scored an estimate that
+> never moved: CHAMP's leg odometry published zero velocity for the whole matrix
+> because `/foot_contacts` was never published in Gazebo. Read those rows as "no
+> odometry", not as leg-odometry accuracy. The GPS-vs-EKF comparison stands —
+> `robot_localization` fuses odometry *velocity*, and a constant zero acts as a
+> damping prior — but configuration A (no GPS) measures a filter with nothing to
+> dead-reckon from, and configuration G's ablation removed an input that carried
+> no information. Both need re-running now that odometry works; the fix and its
+> calibration are F11 and F13.
+
 ## Results
 
 3 seeds per configuration, 21 runs, ~155 s of logging each. mean ± std across
@@ -207,6 +217,44 @@ sparser than the hardware it claims to model. Worth keeping regardless.
 Next steps for whoever continues: synthesise a per-point `time` field from the
 ring/column index before feeding FAST-LIO2 or KISS-ICP, and verify the
 `velodyne -> base_link` transform at scan timestamps instead of trusting it.
+
+## Phase 2 (updated): LiDAR odometry and 2D SLAM, measured after the TF fixes
+
+Same ground truth, same open-loop rectangle, in `worlds/urban.sdf`.
+
+| Source | ATE RMSE [m] | Yaw RMSE [deg] | Drift [%] | Notes |
+|---|---|---|---|---|
+| KISS-ICP (3D, timestamped + filtered cloud) | **0.24** | — | 0.74 | two runs: 0.239, 0.256 |
+| leg odometry (after F11 + F13) | 0.98 | — | 4.7 | SE(2)-aligned |
+| slam_toolbox (2D, our scan converter) | 3.1 – 5.2 | 3.8 – 15.5 | 24 – 40 | still failing, see below |
+
+**3D works and is the best estimator on this robot** — better than the GPS-fused
+EKF (0.76 m) and four times better than leg odometry. Getting there required
+three fixes, all in F14: filter the 48 % non-finite points Gazebo emits,
+synthesise the per-point `time` field from azimuth, and give the world vertical
+structure (a flat scene leaves x, y and yaw unobservable and the solver
+teleports).
+
+**2D SLAM does not work yet.** Its estimate now rotates (F12 restored the body
+attitude to TF) and its yaw is reasonable, but the position still diverges to
+3-5 m. What is already ruled out: the scan itself (720 bins, 100 % valid returns,
+walls visible to 25.8 m), the QoS path, the map frame convention (the map origin
+is the robot's pose at SLAM start, so scores are computed after a rigid SE(2)
+alignment on the first sample), the odometry scale (F13) and duplicate
+`map -> odom` publishers. What is left to check: whether slam_toolbox's remaining
+prior — `odom -> base_link`, which still routes through CHAMP's
+`footprint_to_odom_ekf` and its broken yaw (F10) — is good enough for scan
+matching, and whether the 0.5 deg / 30 m scan needs a finer angular resolution.
+
+## Phase 5: Nav2
+
+After the two bringup fixes in F15 the stack activates cleanly and navigation
+runs end to end: the goal is accepted, a path is planned, and the robot walks
+7.3 m under Nav2 control. It does **not** reach the goal — it passes within
+1.81 m and then overshoots to 4.54 m before the action returns. That is a
+controller-tuning problem on a robot whose commanded and actual turn rates differ
+by 40 % (0.4 rad/s commanded, ~0.25 rad/s achieved), not a bringup problem.
+
 
 ## Reading the numbers honestly
 

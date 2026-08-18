@@ -20,7 +20,7 @@ CHAMP (Coupled Hybrid Automata for Mobile Platforms) is an open-source developme
 
 ## Features
 
-- ✅ Complete ROS 2 Jazzy integration
+- ✅ ROS 2 Humble integration (developed and measured on Humble + Gazebo Harmonic)
 - ✅ URDF model adapted to ROS 2 control framework
 - ✅ Gazebo Harmonic simulation support
 - ✅ Teleoperation using keyboard
@@ -37,10 +37,23 @@ CHAMP (Coupled Hybrid Automata for Mobile Platforms) is an open-source developme
 - ✅ Point cloud visualization in RVIZ
 - ✅ Multiple sensor configurations available
 - ✅ GPS/IMU/leg-odometry fusion in the `map` frame + trajectory evaluation (`go2_localization`)
-- ✅ 2D SLAM path (cloud→scan converter included; `slam_toolbox` optional)
-- ✅ Nav2 configuration + GPS waypoint following (`go2_navigation`, needs Nav2 installed)
+- ✅ 2D SLAM with `slam_toolbox` — measured 0.086 m ATE, 0.55° yaw over a 15 m walk
+- ✅ 3D LiDAR odometry: FAST-LIO2 (0.022 m ATE) and KISS-ICP (0.183 m), both fed by
+  `cloud_timestamper`, which adds the per-point `time` field Gazebo omits and drops
+  the ~48 % of points it leaves at inf/NaN
+- ✅ Nav2 tuned for this gait + GPS waypoint following (`go2_navigation`) — 4/4 goals
+  reached, 0.30–0.58 m final error
+- ✅ Detection scored against known object positions (`go2_perception`): range error
+  −0.08…−0.13 m at 3.5 m, lateral 0.27–0.36 m
+- ✅ Persistent scene graph and a posed-image dataset exporter for 3D Gaussian Splatting
+- ✅ Several robots in one world, each namespaced (`multi_robot_launch.py`)
 - ✅ Voice-command pipeline with a safety layer (`go2_voice`)
 - ✅ One bringup for simulation and the real robot (`go2_bringup`)
+
+Every number above is reproducible with the tools in this repository; how each was
+measured, and the defects found on the way, are in [docs/](docs/) —
+[EXPERIMENTS.md](docs/EXPERIMENTS.md) for the results, [FINDINGS.md](docs/FINDINGS.md)
+for what was broken, [STACK.md](docs/STACK.md) for how to run any of it.
 
 ## System Requirements
 

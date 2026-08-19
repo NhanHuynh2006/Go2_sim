@@ -54,6 +54,10 @@ ARGUMENTS = [
     DeclareLaunchArgument('output_dir', default_value=os.path.expanduser('~/go2_experiments')),
     DeclareLaunchArgument('run_name', default_value=''),
     DeclareLaunchArgument('log_duration', default_value='0.0'),
+    # Default off so the recorded experiment matrix stays reproducible: every
+    # run in it counts its window from launch. Turn it on for a manual run,
+    # where the driver usually starts after the logger.
+    DeclareLaunchArgument('start_on_motion', default_value='false'),
     DeclareLaunchArgument('ground_truth', default_value='true'),
 ]
 
@@ -163,6 +167,7 @@ def launch_setup(context, *_args, **_kwargs):
                 'output_dir': LaunchConfiguration('output_dir').perform(context),
                 'run_name': LaunchConfiguration('run_name').perform(context),
                 'duration': _float(context, 'log_duration'),
+                'start_on_motion': _bool(context, 'start_on_motion'),
                 # With degradation on, the filter eats /odom/degraded, so that is
                 # the odometry whose accuracy the table should report; the clean
                 # stream is kept alongside it as `legodom_raw` to show how much

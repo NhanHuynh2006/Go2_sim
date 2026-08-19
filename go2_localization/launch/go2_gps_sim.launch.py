@@ -62,12 +62,14 @@ ARGUMENTS = [
     DeclareLaunchArgument('output_dir', default_value=os.path.expanduser('~/go2_experiments')),
     DeclareLaunchArgument('run_name', default_value=''),
     DeclareLaunchArgument('log_duration', default_value='0.0'),
+    DeclareLaunchArgument('start_on_motion', default_value='false'),
 ]
 
 FORWARDED = ('use_sim_time', 'use_gps', 'use_leg_odom', 'gps_sigma', 'gps_sigma_v',
              'degrade_odom', 'odom_scale_error', 'odom_yaw_bias', 'odom_yaw_walk',
              'gps_dropout', 'dropout_start', 'dropout_duration', 'dropout_period',
-             'seed', 'log', 'output_dir', 'run_name', 'log_duration')
+             'seed', 'log', 'output_dir', 'run_name', 'log_duration',
+             'start_on_motion')
 
 
 def launch_setup(context, *_args, **_kwargs):

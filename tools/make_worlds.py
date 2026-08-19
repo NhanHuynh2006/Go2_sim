@@ -18,6 +18,7 @@ comparable across worlds.
 """
 
 import argparse
+import os
 import random
 
 LAT, LON, ELEV = 10.8506, 106.7718, 10.0
@@ -227,6 +228,8 @@ def main():
 
     sdf = terrain_world() if args.kind == 'terrain' else \
         random_world(args.seed, args.obstacles)
+    parent = os.path.dirname(os.path.abspath(args.output))
+    os.makedirs(parent, exist_ok=True)
     with open(args.output, 'w') as f:
         f.write(sdf)
     print(f'wrote {args.output} ({len(sdf)} bytes)')

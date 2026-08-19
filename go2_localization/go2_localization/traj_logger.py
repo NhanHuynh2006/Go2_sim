@@ -48,10 +48,20 @@ class TrajLogger(Node):
         self.declare_parameter('rate', 20.0)          # Hz, decimation of ground truth
         self.declare_parameter('max_age', 1.0)        # s, older estimates log as NaN
         self.declare_parameter('duration', 0.0)       # s, 0 = until shutdown
+        # Start the clock when the robot actually moves, not when this node
+        # starts. Logging usually begins before the driver does, and a window
+        # that opens on a stationary robot reports a drift of several thousand
+        # percent of a path length that is mostly noise.
+        self.declare_parameter('start_on_motion', False)
+        self.declare_parameter('motion_threshold', 0.05)   # m
 
         self.period = 1.0 / max(float(self.get_parameter('rate').value), 1e-3)
         self.max_age = float(self.get_parameter('max_age').value)
         self.duration = float(self.get_parameter('duration').value)
+        self.start_on_motion = bool(self.get_parameter('start_on_motion').value)
+        self.motion_threshold = float(self.get_parameter('motion_threshold').value)
+        self.origin = None
+        self.moving = not self.start_on_motion
 
         run_name = self.get_parameter('run_name').value or time.strftime('run_%Y%m%d_%H%M%S')
         self.run_dir = os.path.join(
@@ -114,6 +124,18 @@ class TrajLogger(Node):
 
     def ref_cb(self, msg):
         t = stamp_s(msg)
+        p = msg.pose.pose.position
+        if not self.moving:
+            if self.origin is None:
+                self.origin = (p.x, p.y)
+                self.get_logger().info(
+                    f'waiting for the robot to move {self.motion_threshold:.2f} m '
+                    'before starting the clock')
+                return
+            if math.hypot(p.x - self.origin[0], p.y - self.origin[1]) < self.motion_threshold:
+                return
+            self.moving = True
+            self.get_logger().info('robot moved, logging starts now')
         self.gt_count += 1
         if self.t_first is None:
             self.t_first = t

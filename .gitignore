@@ -7,3 +7,6 @@ log/
 
 # local python virtualenv, not part of the package set
 go2_sim/
+
+# editor settings
+.vscode/

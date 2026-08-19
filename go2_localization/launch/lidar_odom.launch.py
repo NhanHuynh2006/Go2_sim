@@ -47,6 +47,9 @@ ARGUMENTS = [
     DeclareLaunchArgument('output_dir', default_value=os.path.expanduser('~/go2_experiments')),
     DeclareLaunchArgument('run_name', default_value='lidar_comparison'),
     DeclareLaunchArgument('log_duration', default_value='0.0'),
+    DeclareLaunchArgument('start_on_motion', default_value='true',
+                          description='begin the log window when the robot moves, '
+                                      'not when this launch starts'),
 ]
 
 
@@ -111,6 +114,7 @@ def launch_setup(context, *_args, **_kwargs):
                          'output_dir': cfg('output_dir'),
                          'run_name': cfg('run_name'),
                          'duration': float(cfg('log_duration')),
+                         'start_on_motion': on('start_on_motion'),
                          'sources': sources}]))
     return actions
 

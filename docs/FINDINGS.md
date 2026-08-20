@@ -551,6 +551,54 @@ Two robots then walk independently: commanded 0.4 m/s and 0.6 rad/s respectively
 
 ---
 
+## F20. The extra LiDAR buys nothing — the Go2's own one is as good 🟢 saves money
+
+The question was whether a depth camera alone is enough, or whether a Velodyne
+has to be bought. Measured on the same rectangle in `urban.sdf`, same 100 s
+window, scored against ground truth:
+
+| Sensor | Pipeline | ATE RMSE | Coverage around the robot |
+|---|---|---|---|
+| Velodyne VLP-16 (added) | FAST-LIO2 | 0.027 m | 100 % |
+| **Unitree L1 (already on the robot)** | **FAST-LIO2** | **0.027 m** | **100 %** |
+| Velodyne VLP-16 | KISS-ICP | 0.580 m | 100 % |
+| Unitree L1 | KISS-ICP | 1.574 m | 100 % |
+| RealSense depth cloud | KISS-ICP | 3.257 m | **23.9 %** |
+| leg odometry | — | 0.14 – 0.54 m | — |
+
+Coverage is the fraction of the 360° around the robot that has at least one
+return beyond 0.75 m, measured on one sweep:
+
+```
+sensor      valid points   coverage   p95 range
+velodyne          27101      100.0%      18.8 m
+L1                 6783      100.0%      18.2 m
+camera           155398       23.9%      18.8 m
+```
+
+Three things worth separating out:
+
+* **FAST-LIO2 does not care that the L1 is four times sparser** (6.8k valid points
+  against 27k). KISS-ICP cares a great deal — 1.574 m against 0.580 m — because
+  it has no IMU to lean on between scans.
+* **The camera is not a LiDAR substitute for odometry.** 155k points sound like
+  plenty until you notice they all sit inside an 85° cone: 3.257 m of error, and
+  KISS-ICP ran at 2.3 Hz instead of 10 because the cloud is 17× denser to
+  register. It also lost lock 18 % of the time.
+* **The camera is fine as a SLAM sensor when odometry carries it.** 2D SLAM from
+  the depth cloud scored 0.061 m — better than from the LiDAR (0.086 m) — but
+  mapped 222 m² against the LiDAR's 608 m². Pose came from the odometry prior;
+  the map is what the narrow field of view actually cost.
+
+**The extrinsic is what makes or breaks the L1.** It is bolted into the head at
+rpy (2.879, 0, 1.5705) — 165° of roll and 90° of yaw — while the Velodyne sits
+level on the trunk. Handing FAST-LIO the Velodyne's identity rotation made it
+diverge to **11 853 m** before anything looked wrong in the logs. Config:
+`go2_localization/config/fast_lio_l1.yaml`, selected by
+`lidar_odom.launch.py sensor:=l1`.
+
+---
+
 ## F9. Things the plan and the roadmap assumed that are not true here
 
 | Assumption in the plan | Reality |

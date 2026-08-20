@@ -106,7 +106,11 @@ python3 src/unitree_go2_ros2/tools/evo_crosscheck.py ~/go2_experiments/B_seed0
 ## 2. LiDAR odometry và SLAM
 
 Cần world **có cấu trúc đứng** — trên mặt phẳng trống scan matching trượt và
-KISS-ICP nhảy tới 1.9 m mỗi scan (FINDINGS F14):
+KISS-ICP nhảy tới 1.9 m mỗi scan (FINDINGS F14).
+
+Chọn cảm biến bằng `sensor:=`. Đo được (FINDINGS F20): **L1 có sẵn trên Go2 cho
+0.027 m với FAST-LIO — bằng đúng Velodyne gắn thêm**; camera depth cho 3.257 m và
+chỉ phủ 24% quanh robot.
 
 ```bash
 export WORLD=$(ros2 pkg prefix unitree_go2_description)/share/unitree_go2_description/worlds/urban.sdf
@@ -117,8 +121,9 @@ export WORLD=$(ros2 pkg prefix unitree_go2_description)/share/unitree_go2_descri
 ```bash
 # T1
 ros2 launch go2_localization go2_gps_sim.launch.py headless:=true world:=$WORLD
-# T2
-ros2 launch go2_localization lidar_odom.launch.py log:=true run_name:=so_sanh log_duration:=140
+# T2 — chọn cảm biến: velodyne (VLP-16 gắn thêm) | l1 (LiDAR sẵn có của Go2) | camera
+ros2 launch go2_localization lidar_odom.launch.py sensor:=l1 \
+    log:=true run_name:=so_sanh log_duration:=140
 # T3 — cho robot đi
 ros2 run go2_localization waypoint_driver --ros-args -p use_sim_time:=true \
     -p pattern:=rectangle -p side_length:=6.0 -p short_side:=4.0

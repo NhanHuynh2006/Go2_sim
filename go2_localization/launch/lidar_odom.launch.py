@@ -12,7 +12,16 @@
     # 3) LiDAR odometry (both) + a logger that records all four sources
     ros2 launch go2_localization lidar_odom.launch.py log:=true run_name:=lidar_cmp
 
-Both pipelines read `/velodyne_points/points_t` from `cloud_timestamper`, which
+Pick the sensor with `sensor:=velodyne|l1|camera`:
+
+    ros2 launch go2_localization lidar_odom.launch.py sensor:=l1 log:=true
+
+Measured on the same rectangle in `urban.sdf` (FINDINGS F20): the Go2's own L1
+reaches 0.031 m with FAST-LIO, against 0.027 m for an added VLP-16 — so the extra
+LiDAR buys almost nothing. The depth camera reaches 3.257 m and covers only 24 %
+of the robot's surroundings.
+
+Both LiDAR pipelines read the repaired cloud from `cloud_timestamper`, which
 adds the per-point `time` field Gazebo omits and drops the ~48 % of points it
 leaves at inf/NaN (FINDINGS F6, F14). Neither publishes TF: the global EKF owns
 `map -> odom`, and a second publisher on that edge breaks every lookup.
@@ -34,15 +43,21 @@ from launch_ros.actions import Node
 
 ARGUMENTS = [
     DeclareLaunchArgument('use_sim_time', default_value='true'),
-    DeclareLaunchArgument('raw_cloud_topic', default_value='/velodyne_points/points'),
-    DeclareLaunchArgument('cloud_topic', default_value='/velodyne_points/points_t',
-                          description='the repaired cloud both pipelines consume'),
+    DeclareLaunchArgument('sensor', default_value='velodyne',
+                          description="velodyne (added VLP-16) | l1 (the Go2's own "
+                                      'LiDAR) | camera (RealSense depth cloud)'),
+    DeclareLaunchArgument('raw_cloud_topic', default_value='',
+                          description='overrides whatever `sensor` selects'),
+    DeclareLaunchArgument('cloud_topic', default_value='',
+                          description='repaired cloud; defaults to <raw>_t for the '
+                                      'chosen sensor'),
     DeclareLaunchArgument('timestamper', default_value='true',
                           description='run cloud_timestamper (needed by both)'),
     DeclareLaunchArgument('kiss_icp', default_value='true'),
     DeclareLaunchArgument('fast_lio', default_value='true'),
     DeclareLaunchArgument('kiss_params', default_value=''),
-    DeclareLaunchArgument('fast_lio_config', default_value='go2.yaml'),
+    DeclareLaunchArgument('fast_lio_config', default_value='',
+                          description='overrides the config `sensor` selects'),
     DeclareLaunchArgument('log', default_value='false'),
     DeclareLaunchArgument('output_dir', default_value=os.path.expanduser('~/go2_experiments')),
     DeclareLaunchArgument('run_name', default_value='lidar_comparison'),
@@ -64,13 +79,35 @@ def launch_setup(context, *_args, **_kwargs):
     pkg = get_package_share_directory('go2_localization')
     actions = []
 
+    # Which cloud each sensor publishes, and which FAST-LIO config matches it.
+    # The extrinsics differ a lot: the Velodyne sits level on the trunk, the L1
+    # is bolted into the head at 165 deg of roll and 90 deg of yaw. Handing
+    # FAST-LIO the wrong one makes it diverge to five figures (FINDINGS F20).
+    # raw topic, repaired topic, FAST-LIO config. The repaired topic has to
+    # match what the config expects, or the pipeline subscribes to a topic
+    # nobody publishes and reports nothing at all - which looks exactly like a
+    # crash and is much harder to notice.
+    SENSORS = {
+        'velodyne': ('/velodyne_points/points', '/velodyne_points/points_t', 'go2.yaml'),
+        'l1':       ('/unitree_lidar/points',   '/unitree_lidar/points_t',   'go2_l1.yaml'),
+        'camera':   ('/d455/points',            '/d455/points_t',            ''),
+    }
+    sensor = cfg('sensor')
+    if sensor not in SENSORS:
+        actions.append(LogInfo(msg=f'unknown sensor "{sensor}", using velodyne'))
+        sensor = 'velodyne'
+    default_raw, default_repaired, default_fl_config = SENSORS[sensor]
+    raw_topic = cfg('raw_cloud_topic') or default_raw
+    cloud_topic = cfg('cloud_topic') or default_repaired
+    fl_config = cfg('fast_lio_config') or default_fl_config
+
     if on('timestamper'):
         actions.append(Node(
             package='go2_localization', executable='cloud_timestamper',
             name='cloud_timestamper', output='screen',
             parameters=[{'use_sim_time': use_sim_time,
-                         'input_topic': cfg('raw_cloud_topic'),
-                         'output_topic': cfg('cloud_topic')}]))
+                         'input_topic': raw_topic,
+                         'output_topic': cloud_topic}]))
 
     sources = ['ekf:/odometry/global', 'legodom:/odom', 'gps:/odometry/gps']
 
@@ -81,7 +118,7 @@ def launch_setup(context, *_args, **_kwargs):
             actions.append(Node(
                 package='kiss_icp', executable='kiss_icp_node', name='kiss_icp_node',
                 output='screen',
-                remappings=[('pointcloud_topic', cfg('cloud_topic'))],
+                remappings=[('pointcloud_topic', cloud_topic)],
                 # The file first, then only use_sim_time: anything added after a
                 # parameter file wins over it.
                 parameters=[params, {'use_sim_time': use_sim_time}]))
@@ -91,13 +128,17 @@ def launch_setup(context, *_args, **_kwargs):
                 'kiss_icp is not built; skipping it. '
                 'cd ~/ros2_ws/src && git clone https://github.com/PRBonn/kiss-icp')))
 
-    if on('fast_lio'):
+    if on('fast_lio') and not fl_config:
+        actions.append(LogInfo(msg=(
+            f'no FAST-LIO config for sensor "{sensor}" — it expects a spinning '
+            'LiDAR, and a depth camera is not one. Skipping it.')))
+    elif on('fast_lio'):
         try:
             fl = get_package_share_directory('fast_lio')
             actions.append(IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(fl, 'launch', 'mapping.launch.py')),
-                launch_arguments={'config_file': cfg('fast_lio_config'),
+                launch_arguments={'config_file': fl_config,
                                   'use_sim_time': cfg('use_sim_time'),
                                   'rviz': 'false'}.items()))
             sources.append('fast_lio:/Odometry')

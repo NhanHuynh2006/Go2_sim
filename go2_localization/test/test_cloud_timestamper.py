@@ -62,3 +62,27 @@ def test_non_finite_points_are_filtered_before_timing():
     t = azimuth_time(x[valid], y[valid])
     assert len(t) == 2
     assert np.all(np.isfinite(t))
+
+
+def test_origin_padding_is_dropped():
+    """The real Go2 pads its deskewed cloud with exactly (0, 0, 0), not NaN.
+
+    Measured on hardware: 10 000 of 10 436 points on rt/utlidar/cloud_deskewed
+    were padding. They are finite, so a NaN filter passes them straight through
+    into the voxel map (FINDINGS F21).
+    """
+    x = np.array([0.0, 3.2, 0.0, -1.4, 0.0])
+    y = np.array([0.0, 0.1, 0.0, 2.0, 0.0])
+    z = np.array([0.0, -0.3, 0.0, 0.4, 0.0])
+    min_radius = 0.05
+    keep = (x ** 2 + y ** 2 + z ** 2) > min_radius ** 2
+    assert keep.tolist() == [False, True, False, True, False]
+    assert keep.sum() == 2
+
+
+def test_a_point_just_outside_the_radius_survives():
+    """The cut must not eat real close-range returns."""
+    min_radius = 0.05
+    r = np.array([0.0, 0.04, 0.06, 0.5])
+    keep = r ** 2 > min_radius ** 2
+    assert keep.tolist() == [False, False, True, True]

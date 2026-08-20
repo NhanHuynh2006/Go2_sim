@@ -599,6 +599,87 @@ diverge to **11 853 m** before anything looked wrong in the logs. Config:
 
 ---
 
+## F21. What a real Go2 EDU actually looks like, measured over SSH 🔵 hardware
+
+Everything above was measured in simulation. This was measured on the robot
+itself (Go2 EDU, Jetson, 2026-08), and the gaps matter for anything that plans
+to run on both.
+
+**The robot is not the machine the workspace was built for.** Ubuntu 20.04,
+**ROS 2 Foxy** (plus ROS 1 Noetic), aarch64, 6 cores, 7.2 GB RAM. This repository
+targets Humble on 22.04, so nothing here runs natively on the robot; the split
+is a bridge process on the Jetson and everything else on a workstation.
+
+**Foxy and Humble do interoperate, over Wi-Fi, across DDS vendors.** The robot
+runs CycloneDDS, the laptop only has FastDDS installed, and a Humble machine sees
+Foxy topics and their payloads without any bridge process — measured 5 Hz on a
+test topic, then 43 Hz on real IMU data. Three things had to be right first:
+
+* `~/cyclonedds_ws/cyclonedds.xml` lists **`eth0` only** — the private link to the
+  Go2's MCU. Nothing reaches Wi-Fi until `wlan0` is added.
+* The `<Interfaces>` element needs Cyclone ≥ 0.8. Foxy's system package is older
+  and rejects it, and the failure surfaces as `rmw handle is invalid` with no
+  mention of the config. Sourcing `~/cyclonedds_ws/install` fixes it.
+* The Unitree SDK creates DDS **domain 0** with its own config; `rclpy` then
+  cannot create domain 0 in the same process — `failed to create domain, error
+  Precondition Not Met`. The ROS side needs its own domain.
+
+**The L1 LiDAR is fully accessible, and it is better than the simulated one.**
+
+```
+rt/utlidar/cloud            15.6 Hz  3638 points  fields x,y,z,intensity,ring,time
+rt/utlidar/cloud_deskewed   14.3 Hz 10501 points  fields x,y,z,intensity
+```
+
+The raw topic **has a per-point `time` field** — the thing Gazebo omits and that
+`cloud_timestamper` exists to synthesise (F6, F14). On hardware, FAST-LIO2 can
+de-skew natively and that node is only needed in simulation.
+
+**`rt/utlidar/cloud_deskewed` is 96 % padding.** Of 10 436 points, **10 000 are
+exactly (0, 0, 0)** — a fixed-size buffer, zero-filled. They are finite, so a
+NaN filter passes every one of them into the voxel map. Use the raw topic, and
+filter the origin: `cloud_timestamper` now takes `min_radius` (default 0.05 m)
+and the hardware bridge does the same.
+
+**The RealSense is a D435i on USB 2.1.** Present and streaming (`8086:0b3a`,
+firmware 5.15.1.55, librealsense 2.54), but the USB link caps it:
+
+| | on USB 2.1 (measured) | on USB 3 |
+|---|---|---|
+| Depth 640×480 | 30 Hz | 90 Hz |
+| Depth 848×480 | 10 Hz | 90 Hz |
+| Colour 1920×1080 | 8 Hz | 30 Hz |
+
+640×480 depth at 30 Hz survives, which is enough for perception work, but the
+colour stream is nearly useless at 8 Hz. A USB 3 cable or port is worth checking
+before blaming anything else. `pyrealsense2` and the `realsense2_camera` ROS
+wrapper are both absent — only the C++ CLI tools are installed.
+
+**A Python bridge on the Jetson cannot forward everything.** The Go2 reports
+`lowstate` and `sportmodestate` at ~300 Hz each. Forwarding all of it starved the
+LiDAR callback of the GIL and the 15.6 Hz cloud came out at **1.6 Hz**.
+Decimating state to 50 Hz brought the cloud to 7.6 Hz. Two further details:
+
+* the per-point filter must be vectorised — a Python loop over 4 000 points at
+  15 Hz published *nothing at all*, and the topic looked silent with no error;
+* the cloud must be published **RELIABLE**. A sweep is ~60 kB, UDP fragments it,
+  and over Wi-Fi best-effort loses one fragment and the whole sample with it.
+  Discovery still shows a publisher, which makes it look like a subscriber bug.
+
+Measured end to end on the workstation, with the robot lying down:
+
+```
+/go2/lidar/points   7.6 Hz   3782 points, frame utlidar, 72.5 % coverage
+/go2/imu/data      43.6 Hz   |a| = 9.34 m/s2
+/go2/joint_states  43.6 Hz   12 joints
+/go2/odom          40.4 Hz
+```
+
+Scripts: `go2_bringup/scripts/go2_hardware_bridge.py`, started by
+`start_hardware_bridge.sh` with `config/cyclonedds_go2.xml`.
+
+---
+
 ## F9. Things the plan and the roadmap assumed that are not true here
 
 | Assumption in the plan | Reality |

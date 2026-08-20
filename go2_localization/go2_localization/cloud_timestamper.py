@@ -58,12 +58,19 @@ class CloudTimestamper(Node):
         # Gazebo marks no-return beams with inf/NaN and keeps them in the grid;
         # dropping them is what a real LiDAR driver does.
         self.declare_parameter('drop_invalid', True)
+        # The real Go2's rt/utlidar/cloud_deskewed pads a fixed 10 000-point
+        # buffer with exactly (0, 0, 0): measured on hardware, 10 000 of 10 436
+        # points were padding. Those are finite, so the check above lets them
+        # through, and a dense blob at the sensor origin wrecks scan matching the
+        # same way the NaNs did (FINDINGS F14, F21).
+        self.declare_parameter('min_radius', 0.05)   # m; 0 disables
 
         self.field_name = self.get_parameter('field_name').value
         self.reference = self.get_parameter('reference').value
         self.period = float(self.get_parameter('scan_period').value)
         self.clockwise = bool(self.get_parameter('clockwise').value)
         self.drop_invalid = bool(self.get_parameter('drop_invalid').value)
+        self.min_radius = float(self.get_parameter('min_radius').value)
 
         qos = QoSProfile(history=QoSHistoryPolicy.KEEP_LAST, depth=5,
                          reliability=QoSReliabilityPolicy.BEST_EFFORT)
@@ -98,6 +105,11 @@ class CloudTimestamper(Node):
         if self.drop_invalid:
             valid = (np.isfinite(pts['x']) & np.isfinite(pts['y'])
                      & np.isfinite(pts['z']))
+            if self.min_radius > 0.0:
+                r2 = (pts['x'].astype(np.float64) ** 2
+                      + pts['y'].astype(np.float64) ** 2
+                      + pts['z'].astype(np.float64) ** 2)
+                valid &= r2 > (self.min_radius ** 2)
             pts = pts[valid]
             self.dropped += int(valid.size - valid.sum())
             if pts.size == 0:

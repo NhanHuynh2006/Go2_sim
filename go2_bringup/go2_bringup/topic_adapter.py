@@ -50,7 +50,7 @@ class TopicAdapter(Node):
         for key, canon in cfg['canonical'].items():
             source = spec['topics'].get(key, '')
             if not source:
-                self.get_logger().warn(f'{backend} has no "{key}" — skipping')
+                self.get_logger().warning(f'{backend} has no "{key}" — skipping')
                 continue
             if source == canon['name']:
                 continue                      # already canonical, nothing to do

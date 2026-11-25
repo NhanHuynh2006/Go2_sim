@@ -35,7 +35,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <champ/odometry/odometry.h>
 #include <champ/utils/urdf_loader.h>
 
+#if __has_include(<tf2/LinearMath/Quaternion.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Quaternion.hpp>
+#else
 #include <tf2/LinearMath/Quaternion.h>
+#endif
 #include <nav_msgs/msg/odometry.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 
@@ -45,11 +49,27 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <visualization_msgs/msg/marker.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 #include <tf2_ros/transform_broadcaster.h>
+#if __has_include(<tf2/LinearMath/Matrix3x3.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Matrix3x3.hpp>
+#else
 #include <tf2/LinearMath/Matrix3x3.h>
+#endif
 
+#if __has_include(<message_filters/subscriber.hpp>)  // Lyrical dropped the .h headers
+#include <message_filters/subscriber.hpp>
+#else
 #include <message_filters/subscriber.h>
+#endif
+#if __has_include(<message_filters/synchronizer.hpp>)  // Lyrical dropped the .h headers
+#include <message_filters/synchronizer.hpp>
+#else
 #include <message_filters/synchronizer.h>
+#endif
+#if __has_include(<message_filters/sync_policies/approximate_time.hpp>)  // Lyrical dropped the .h headers
+#include <message_filters/sync_policies/approximate_time.hpp>
+#else
 #include <message_filters/sync_policies/approximate_time.h>
+#endif
 #include <sensor_msgs/msg/imu.hpp>
 
 class StateEstimation: public rclcpp::Node

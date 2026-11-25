@@ -35,6 +35,10 @@ setup(
             'slam_eval = go2_localization.slam_eval:main',
             'analyze_traj = go2_localization.analyze_traj:main',
             'run_experiments = go2_localization.run_experiments:main',
+            'map_localizer = go2_localization.map_localizer:main',
+            'map_localizer3d = go2_localization.map_localizer3d:main',
+            'lidar_odometry = go2_localization.lidar_odometry:main',
+            'odom_carrier = go2_localization.lidar_odometry:main_carrier',
         ],
     },
 )

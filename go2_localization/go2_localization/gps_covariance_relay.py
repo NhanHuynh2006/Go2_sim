@@ -86,7 +86,7 @@ class GpsCovarianceRelay(Node):
 
     def _injected_stddev(self, target, base, label):
         if target < base - 1e-9:
-            self.get_logger().warn(
+            self.get_logger().warning(
                 f'{label} target stddev {target} m is below the {base} m already in the '
                 f'simulated fix; noise cannot be removed, clamping to {base} m.')
             return 0.0
@@ -111,7 +111,7 @@ class GpsCovarianceRelay(Node):
         if self._in_dropout(stamp_s):
             self.dropped += 1
             if self.dropped % 10 == 1:
-                self.get_logger().warn(
+                self.get_logger().warning(
                     f'GPS outage active at t={stamp_s - self.t0:.1f} s '
                     f'({self.dropped} fixes withheld)')
             return

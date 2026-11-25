@@ -92,6 +92,16 @@ class SceneGraph(Node):
         # become a permanent object in the graph.
         self.declare_parameter('min_score', 0.5)
         self.declare_parameter('publish_period', 1.0)
+        # People walk: every few metres of theirs is a new object, and a real
+        # walk left ~100 "person" nodes in the graph. Relations are O(n^2), so
+        # the marker array grew until RViz was killed by the OOM killer twice
+        # (2026-09-16). Moving classes are forgotten quickly, the graph is
+        # capped at the most recently seen objects, and so is the edge list.
+        self.declare_parameter('transient_classes', ['person', 'cat', 'dog', 'bird'])
+        self.declare_parameter('transient_seconds', 20.0)
+        self.declare_parameter('forget_after', 900.0)     # s unseen, any object
+        self.declare_parameter('max_objects', 60)
+        self.declare_parameter('max_relations', 150)
         self.declare_parameter('save_path', '')
 
         self.map_frame = self.get_parameter('map_frame').value
@@ -100,6 +110,11 @@ class SceneGraph(Node):
         self.min_obs = int(self.get_parameter('min_observations').value)
         self.min_score = float(self.get_parameter('min_score').value)
         self.save_path = os.path.expanduser(self.get_parameter('save_path').value or '')
+        self.transient = set(str(c) for c in self.get_parameter('transient_classes').value)
+        self.transient_s = float(self.get_parameter('transient_seconds').value)
+        self.forget_after = float(self.get_parameter('forget_after').value)
+        self.max_objects = int(self.get_parameter('max_objects').value)
+        self.max_relations = int(self.get_parameter('max_relations').value)
 
         self.buf = Buffer()
         self.tl = TransformListener(self.buf, self)
@@ -170,9 +185,24 @@ class SceneGraph(Node):
             else:
                 best.update(x, y, z, hyp.score, stamp)
 
+    def prune(self, now):
+        """Forget what has walked away, and keep the graph a bounded size."""
+        keep = []
+        for obj in self.objects:
+            age = now - obj.last_seen
+            limit = self.transient_s if obj.label in self.transient else self.forget_after
+            if age <= limit:
+                keep.append(obj)
+        if len(keep) > self.max_objects:
+            keep.sort(key=lambda o: o.last_seen, reverse=True)
+            keep = keep[:self.max_objects]
+        self.objects = keep
+
     def relations(self, confirmed):
         rels = []
         for i, a in enumerate(confirmed):
+            if len(rels) >= self.max_relations:
+                break
             for b in confirmed[i + 1:]:
                 d = math.dist((a.x, a.y, a.z), (b.x, b.y, b.z))
                 if d <= self.rel_d:
@@ -187,6 +217,8 @@ class SceneGraph(Node):
                 bearing = math.atan2(obj.y - ry, obj.x - rx) - ryaw
                 bearing = (bearing + math.pi) % (2 * math.pi) - math.pi
                 if abs(bearing) < math.radians(75):
+                    if len(rels) >= self.max_relations + 40:
+                        break
                     rels.append({'from': 'robot', 'to': obj.oid,
                                  'type': 'left_of' if bearing > 0 else 'right_of',
                                  'bearing_deg': round(math.degrees(bearing), 1),
@@ -194,6 +226,7 @@ class SceneGraph(Node):
         return rels
 
     def publish(self):
+        self.prune(self.get_clock().now().nanoseconds * 1e-9)
         confirmed = [o for o in self.objects if o.n >= self.min_obs]
         doc = {
             'frame_id': self.map_frame,
@@ -213,6 +246,16 @@ class SceneGraph(Node):
             os.replace(tmp, self.save_path)
 
         markers = MarkerArray()
+        # Clear first. RViz keeps every marker it has ever been sent until that
+        # id is deleted, so dropping an object from the array leaves its sphere
+        # and label on screen for ever -- which is what "it never forgets
+        # anyone" looked like on 2026-09-16, even after the graph itself had
+        # pruned them.
+        clear = Marker()
+        clear.header.frame_id = self.map_frame
+        clear.header.stamp = self.get_clock().now().to_msg()
+        clear.action = Marker.DELETEALL
+        markers.markers.append(clear)
         for obj in confirmed:
             m = Marker()
             m.header.frame_id = self.map_frame

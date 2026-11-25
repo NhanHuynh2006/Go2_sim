@@ -60,7 +60,7 @@ class DepthNoise(Node):
                 msg.height, msg.width).astype(np.float32) / 1000.0
             scale = 1000.0
         else:
-            self.get_logger().warn(f'unsupported encoding {msg.encoding}', once=True)
+            self.get_logger().warning(f'unsupported encoding {msg.encoding}', once=True)
             return
 
         valid = np.isfinite(z) & (z > 0.0)

@@ -101,7 +101,7 @@ class SlamEval(Node):
     def report(self):
         a = np.array(self.rows)
         if len(a) < 10:
-            self.get_logger().warn(f'only {len(a)} samples, nothing to report')
+            self.get_logger().warning(f'only {len(a)} samples, nothing to report')
             return
         est = a[:, 4:7].copy()
         if self.align == 'first_pose':

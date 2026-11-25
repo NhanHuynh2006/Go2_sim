@@ -91,6 +91,9 @@ def generate_launch_description():
     declare_world_init_heading = DeclareLaunchArgument(
         "world_init_heading", default_value="0.0"
     )
+    declare_camera = DeclareLaunchArgument(
+        "camera", default_value="d455",
+        description="Depth camera on the model: d455 | d435i (front mount) | both | none")
     declare_description_path = DeclareLaunchArgument(
         "unitree_go2_description_path",
         default_value=default_model_path,
@@ -103,12 +106,14 @@ def generate_launch_description():
     robot_description = {
         "robot_description": ParameterValue(
             Command(["xacro ", LaunchConfiguration("unitree_go2_description_path"),
-                     " robot_controllers:=", LaunchConfiguration("ros_control_file")]),
+                     " robot_controllers:=", LaunchConfiguration("ros_control_file"),
+                     " camera:=", LaunchConfiguration("camera")]),
             value_type=str,
         )
     }
     robot_urdf = ParameterValue(
-        Command(['xacro ', LaunchConfiguration('unitree_go2_description_path')]),
+        Command(['xacro ', LaunchConfiguration('unitree_go2_description_path'),
+                 ' camera:=', LaunchConfiguration('camera')]),
         value_type=str,
     )
     
@@ -141,6 +146,13 @@ def generate_launch_description():
             {"hardware_connected": False},
             {"publish_foot_contacts": True},
             {"close_loop_odom": True},
+            # 60 Hz, what each command's time_from_start (1/60 s) is written
+            # for. At the 200 Hz default the effort controller got a fresh
+            # one-point trajectory nearly every cycle, sampled it at t=0 - the
+            # current pose - and output zero effort: whenever CHAMP actually
+            # reached 200 Hz (light CPU load) the robot sank onto its belly and
+            # stayed there. Seen after gz set_pose, and in multi_robot_launch.py.
+            {"loop_rate": 60.0},
         ],
         remappings=[("/cmd_vel/smooth", "/cmd_vel")],
     )
@@ -322,6 +334,12 @@ def generate_launch_description():
             '/d455/depth_image@sensor_msgs/msg/Image[gz.msgs.Image',
             '/d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
             '/d455/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+            # D435i (camera:=d435i or both); silent otherwise
+            '/d435i/image@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/d435i/depth_image@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/d435i/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
+            '/d435i/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+            '/d435i/imu@sensor_msgs/msg/Imu[gz.msgs.IMU',
 
             # ROS to Gazebo
             '/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
@@ -377,6 +395,11 @@ def generate_launch_description():
                 arguments=[
                     "--controller-manager-timeout", "120",  # Longer timeout
                     "joint_group_effort_controller",  # No --inactive flag to ensure full activation
+                    # The controller reads its joints from here. Newer
+                    # controller_managers (Lyrical) no longer hand the
+                    # manager's own file to the controller node, which then
+                    # starts with joints=[] and fails to init - robot limp.
+                    "--param-file", ros_control_config,
                 ],
                 parameters=[{"use_sim_time": use_sim_time}],
             )
@@ -409,6 +432,7 @@ def generate_launch_description():
             declare_world_init_z,
             declare_world_init_heading,
             declare_description_path,
+            declare_camera,
             declare_headless,
             declare_use_gps,
             declare_ground_truth,

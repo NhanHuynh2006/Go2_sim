@@ -83,7 +83,7 @@ class GroundTruthOdom(Node):
             return
         extra = (f' seen frames: {sorted(self.seen_frames)}'
                  if self.seen_frames else '')
-        self.get_logger().warn(
+        self.get_logger().warning(
             f'nothing published yet from {self.input_topic} — is the simulation '
             f'running with ground_truth:=true?{extra}')
 

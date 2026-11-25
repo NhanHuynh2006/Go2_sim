@@ -17,6 +17,23 @@ find_package(urdf REQUIRED)
 find_package(champ REQUIRED)
 find_package(message_filters REQUIRED)
 
+# ROS 2 Lyrical removed ament_target_dependencies(). Same effect with modern
+# CMake targets, so the package still builds on Humble and on Lyrical.
+if(NOT COMMAND ament_target_dependencies)
+  function(ament_target_dependencies target)
+    foreach(dep ${ARGN})
+      if(DEFINED ${dep}_TARGETS)
+        target_link_libraries(${target} ${${dep}_TARGETS})
+      elseif(TARGET ${dep}::${dep})
+        target_link_libraries(${target} ${dep}::${dep})
+      endif()
+      if(DEFINED ${dep}_INCLUDE_DIRS)
+        target_include_directories(${target} PUBLIC ${${dep}_INCLUDE_DIRS})
+      endif()
+    endforeach()
+  endfunction()
+endif()
+
 
 set(dependencies
   rclcpp

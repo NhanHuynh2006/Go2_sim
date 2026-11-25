@@ -150,7 +150,7 @@ class GsplatRecorder(Node):
         try:
             img = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         except Exception as exc:                       # noqa: BLE001
-            self.get_logger().warn(f'cannot convert image: {exc}')
+            self.get_logger().warning(f'cannot convert image: {exc}')
             return
 
         name = f'frame_{len(self.frames):05d}.png'

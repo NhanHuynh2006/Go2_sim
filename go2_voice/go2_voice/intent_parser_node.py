@@ -75,7 +75,7 @@ class IntentParserNode(Node):
         }, ensure_ascii=False)))
 
         if intent.action in (Action.UNKNOWN, Action.AMBIGUOUS):
-            self.get_logger().warn(
+            self.get_logger().warning(
                 f'"{msg.data}" -> {intent.action.value} ({intent.reason}); ignoring')
             self.active = None
             self.cmd_pub.publish(Twist())

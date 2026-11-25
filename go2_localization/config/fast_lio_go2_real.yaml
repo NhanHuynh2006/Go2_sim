@@ -1,0 +1,75 @@
+# FAST-LIO2 on the real Go2's built-in L1 LiDAR (Ericsii/FAST_LIO, ROS 2).
+#
+#   ros2 launch fast_lio mapping.launch.py \
+#       config_file:=$(ros2 pkg prefix go2_localization)/share/go2_localization/config/fast_lio_go2_real.yaml
+#
+# Inputs are the robot's own topics, recorded straight from the Unitree DDS
+# (domain 0), not the bridge's copies:
+#
+#   /utlidar/cloud  15.5 Hz, ~3 500 points, frame utlidar_lidar,
+#                   fields x y z intensity ring(uint16) time(float32, seconds in sweep)
+#   /utlidar/imu    248 Hz, frame utlidar_imu, m/s^2
+#
+# The extrinsic is the part every copied config gets wrong. It was measured on
+# the robot on 2026-09-11, not taken from a URDF: Unitree also publishes
+# /utlidar/cloud_base, a subset of the same sweep already moved into base_link.
+# Matching 31 819 points between the two by (time, intensity) and solving for
+# the rigid transform gives it exactly - residual 0.00000 m:
+#
+#   R (base_link <- utlidar_lidar)   rpy = -167.3, -8.1, -57.9 deg
+#   t                                (0.2822, 0, 0) m
+#
+# The L1 is mounted upside down and tilted 15 deg forward-down. An identity R -
+# what the config left on the robot used - is wrong by ~165 deg and FAST-LIO
+# diverges on the first sweep.
+#
+# /utlidar/imu reads +9.81 on z with the robot level, so the firmware has already
+# rotated the L1's internal IMU into body axes: R above is also lidar -> IMU. The
+# IMU itself sits inside the L1 housing, so the lever arm is taken as zero.
+/**:
+    ros__parameters:
+        feature_extract_enable: false
+        point_filter_num: 1          # only ~3 500 points a sweep; keep them all
+        max_iteration: 4
+        filter_size_surf: 0.1
+        filter_size_map: 0.1
+        cube_side_length: 200.0
+        runtime_pos_log_enable: false
+        map_file_path: "./go2_real_fastlio.pcd"
+
+        common:
+            lid_topic:  "/utlidar/cloud"
+            imu_topic:  "/utlidar/imu"
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 2            # Velodyne handler: reads x y z intensity ring time
+            scan_line: 4             # L1 is non-repetitive; ring is always 1 and unused
+                                     # once per-point time is present
+            scan_rate: 15
+            timestamp_unit: 0        # seconds
+            blind: 0.35              # median return is 0.2 m: the robot's own body
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree: 360.0
+            det_range: 30.0
+            extrinsic_est_en: false
+            extrinsic_T: [0.0, 0.0, 0.0]
+            extrinsic_R: [ 0.52611, -0.81014,  0.25862,
+                          -0.83867, -0.54464,  0.0,
+                           0.14085, -0.21690, -0.96598]
+
+        publish:
+            path_en: true
+            scan_publish_en: true
+            dense_publish_en: true
+            scan_bodyframe_pub_en: false
+
+        pcd_save:
+            pcd_save_en: true
+            interval: -1

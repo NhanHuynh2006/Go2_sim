@@ -21,7 +21,16 @@
     <!-- <xacro:include filename="$(find unitree_go2_description)/launch/stairs.urdf.xacro"/> -->
     <xacro:include filename="$(find unitree_go2_description)/urdf/velodyne.xacro"/>
     <xacro:include filename="$(find unitree_go2_description)/urdf/lidar_4D_lidar.xacro"/>
-    <xacro:include filename="$(find unitree_go2_description)/urdf/realsense_d455.xacro"/>
+    <!-- Depth camera: d455 (default, what the perception experiments were run
+         with), d435i (the camera on the real dog, front mount), both, or none. -->
+    <xacro:arg name="camera" default="d455"/>
+    <xacro:property name="camera" value="$(arg camera)"/>
+    <xacro:if value="${camera in ['d455', 'both']}">
+        <xacro:include filename="$(find unitree_go2_description)/urdf/realsense_d455.xacro"/>
+    </xacro:if>
+    <xacro:if value="${camera in ['d435i', 'both']}">
+        <xacro:include filename="$(find unitree_go2_description)/urdf/realsense_d435i.xacro"/>
+    </xacro:if>
     <!-- <xacro:stairs stairs="15" xpos="0" ypos="0" zpos="0" /> -->
 
     <xacro:unitree_go2_gazebo robot_controllers="$(arg robot_controllers)" p="${p}" ns="${ns}"/>

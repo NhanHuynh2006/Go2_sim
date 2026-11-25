@@ -93,7 +93,7 @@ class PointCloudToScan(Node):
         except Exception:
             if not self.warned:
                 self.warned = True
-                self.get_logger().warn(
+                self.get_logger().warning(
                     f'no {self.gravity_frame} -> {msg.header.frame_id} transform yet; '
                     'slicing in the sensor frame until it appears')
             return z

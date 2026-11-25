@@ -61,7 +61,7 @@ class WaypointDriver(Node):
         """List of (duration_s, vx, wz)."""
         pattern = self.get_parameter('pattern').value
         if pattern not in self.PATTERNS:
-            self.get_logger().warn(f'unknown pattern "{pattern}", using rectangle')
+            self.get_logger().warning(f'unknown pattern "{pattern}", using rectangle')
             pattern = 'rectangle'
         long_side = float(self.get_parameter('side_length').value)
         short_side = float(self.get_parameter('short_side').value)

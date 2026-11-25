@@ -1,0 +1,74 @@
+<?xml version="1.0"?>
+<!--
+  Intel RealSense D435i on a front mount, for close-range obstacle avoidance.
+
+  The Velodyne cannot see anything within 0.5 m of itself, and it sits 0.15 m
+  behind the front of the body, so the first ~0.35 m in front of the dog is
+  blind to it. A camera pitched down at the front covers exactly that zone, and
+  it also sees obstacles below the LiDAR's lowest beam.
+
+  Numbers from the D435i datasheet: depth FOV 87 x 58 deg, min-Z ~0.105 m at
+  424x240 (0.28 m at 1280x720), useful range ~0.3-3 m (up to ~10 m). Gazebo's
+  rgbd_camera has one FOV for colour and depth, so it uses the depth one.
+  The mount is the user's own bracket: set d435i_x / d435i_z / d435i_pitch on
+  the xacro command line to match it (pitch > 0 looks down).
+
+  Topics (prefixed with robot_ns/ for multi-robot):
+    d435i/image  d435i/depth_image  d435i/points  d435i/camera_info  d435i/imu
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:arg name="d435i_x" default="0.30"/>
+    <xacro:arg name="d435i_z" default="0.02"/>
+    <xacro:arg name="d435i_pitch" default="0.35"/>
+
+    <xacro:include filename="$(find realsense2_description)/urdf/_d435i.urdf.xacro"/>
+
+    <xacro:sensor_d435i parent="trunk" name="d435i" use_nominal_extrinsics="true">
+        <origin xyz="$(arg d435i_x) 0 $(arg d435i_z)" rpy="0 $(arg d435i_pitch) 0"/>
+    </xacro:sensor_d435i>
+
+    <gazebo reference="d435i_link">
+        <sensor name="d435i_rgbd_camera" type="rgbd_camera">
+            <pose>0 0 0 0 0 0</pose>
+            <camera>
+                <horizontal_fov>1.518</horizontal_fov>   <!-- 87 deg -->
+                <image>
+                    <width>424</width>
+                    <height>240</height>
+                </image>
+                <clip>
+                    <near>0.105</near>
+                    <far>10.0</far>
+                </clip>
+                <depth_camera>
+                    <clip>
+                        <near>0.105</near>
+                        <far>10.0</far>
+                    </clip>
+                </depth_camera>
+                <noise>
+                    <type>gaussian</type>
+                    <mean>0.0</mean>
+                    <stddev>0.007</stddev>
+                </noise>
+            </camera>
+            <always_on>1</always_on>
+            <update_rate>15</update_rate>
+            <visualize>false</visualize>
+            <topic>${p}d435i</topic>
+            <gz_frame_id>${p}d435i_link</gz_frame_id>
+        </sensor>
+    </gazebo>
+
+    <!-- the "i": BMI055 IMU inside the camera -->
+    <gazebo reference="d435i_link">
+        <sensor name="d435i_imu" type="imu">
+            <always_on>1</always_on>
+            <update_rate>200</update_rate>
+            <topic>${p}d435i/imu</topic>
+            <gz_frame_id>${p}d435i_link</gz_frame_id>
+        </sensor>
+    </gazebo>
+
+</robot>

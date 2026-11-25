@@ -1,0 +1,12 @@
+# Python packages the workspace imports that ROS does not provide.
+# Installed into the project venv by tools/setup_venv.sh. ROS itself (rclpy,
+# launch, colcon) and its apt dependencies (numpy, yaml, lark, matplotlib) come
+# from the system through --system-site-packages.
+#
+# Versions are the set that was working on this machine on 2026-09-11.
+
+ultralytics==8.4.121      # go2_perception/yolo_detector.py
+torch==2.13.0             # pulled by ultralytics; pinned to the cached build
+torchvision==0.28.0
+evo==1.37.0               # tools/evo_crosscheck.py (pulls scipy)
+scipy==1.18.1             # go2_localization/scan_match.py, tools/pcd_to_grid.py (was only pulled by evo)

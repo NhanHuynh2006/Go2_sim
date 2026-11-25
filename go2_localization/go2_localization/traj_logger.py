@@ -76,7 +76,7 @@ class TrajLogger(Node):
         for spec in self.get_parameter('sources').value:
             label, _, topic = spec.partition(':')
             if not topic:
-                self.get_logger().warn(f'ignoring malformed source "{spec}"')
+                self.get_logger().warning(f'ignoring malformed source "{spec}"')
                 continue
             self.labels.append(label)
             self.topics[label] = topic

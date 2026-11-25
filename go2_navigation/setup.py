@@ -28,6 +28,9 @@ setup(
         'console_scripts': [
             'gps_waypoint_follower = go2_navigation.gps_waypoint_follower:main',
             'cmd_vel_calibrator = go2_navigation.cmd_vel_calibrator:main',
+            'tour_driver = go2_navigation.tour_driver:main',
+            'cmd_smoother = go2_navigation.cmd_smoother:main',
+            'terrain_map = go2_navigation.terrain_map:main',
         ],
     },
 )

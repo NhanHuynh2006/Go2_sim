@@ -82,6 +82,8 @@ def robot_stack(index, ns, x, y, description_pkg, sim_pkg, use_sim_time, camera=
     joints = os.path.join(sim_pkg, 'config', 'joints', 'joints.yaml')
     links = os.path.join(sim_pkg, 'config', 'links', 'links.yaml')
     gait = os.path.join(sim_pkg, 'config', 'gait', 'gait.yaml')
+    # GOVOICE_GAIT_YAML: optional full replacement (GoVoice Studio speed levels write one with higher CHAMP limits).
+    gait = os.environ.get('GOVOICE_GAIT_YAML') or gait
 
     common = {'use_sim_time': use_sim_time}
 

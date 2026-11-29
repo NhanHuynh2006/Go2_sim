@@ -37,6 +37,8 @@ def generate_launch_description():
         unitree_go2_sim, "config/ros_control/ros_control.yaml"
     )
     gait_config = os.path.join(unitree_go2_sim, "config/gait/gait.yaml")
+    # GOVOICE_GAIT_YAML: optional full replacement (GoVoice Studio speed levels write one with higher CHAMP limits).
+    gait_config = os.environ.get("GOVOICE_GAIT_YAML") or gait_config
     links_config = os.path.join(unitree_go2_sim, "config/links/links.yaml")
     default_model_path = os.path.join(unitree_go2_description, "urdf/unitree_go2_robot.xacro")
     default_world_path = os.path.join(unitree_go2_description, "worlds/default.sdf")

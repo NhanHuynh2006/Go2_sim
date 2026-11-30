@@ -196,24 +196,24 @@ Fuzz 5000 câu (offline, không cần sim):
 ros2 run go2_voice fuzz_test
 ```
 
-### 4b. GoVoice đầy đủ (mic → STT → Reflex/Combo/LLM → robot sim), 1 hoặc 2 con
+### 4b. GoVoice đầy đủ (mic → STT → Reflex/Combo/LLM → robot sim), 1 hoặc 2 robot
 
 Phần trên chỉ là bộ parser nhỏ trong repo này. Trợ lý thật (`~/Documents/Go2_assitant`,
-cái chạy trên Jetson của con chó) có backend ROS riêng (`robot_ros.py`) để lái Go2 trong
+cái chạy trên Jetson của robot) có backend ROS riêng (`robot_ros.py`) để lái Go2 trong
 Gazebo; pipeline vẫn dùng chung mã với robot thật. Chi tiết: `Go2_assitant/README_SIM.md`.
 
 ```bash
 # T1: nhà mô phỏng voice_house.sdf (cửa, bàn, ghế, bếp, chỗ sạc...)
-ros2 launch go2_voice voice_sim.launch.py              # 1 con
-ros2 launch go2_voice voice_sim.launch.py robots:=2    # 2 con: go2_0, go2_1
+ros2 launch go2_voice voice_sim.launch.py              # 1 robot
+ros2 launch go2_voice voice_sim.launch.py robots:=2    # 2 robot: go2_0, go2_1
 # T2
 cd ~/Documents/Go2_assitant && source venv/bin/activate
 python3 run_sim.py --voice      # "con một ra cửa, còn con hai vào bếp", "cả hai chào đi"
 ```
 
 Robot mang RealSense **D435i** gắn trước đầu (`camera:=d435i`, mặc định của launch này;
-`camera:=none` để tiết kiệm GPU). `go_to` né vật cản bằng bản đồ dựng từ LiDAR + D435i, A\*,
-phanh phản xạ, và luật nhường đường giữa hai con. Nhà `voice_house.sdf` có đồ đạc chắn giữa
+`camera:=none` để tiết kiệm GPU). `go_to` tránh vật cản bằng bản đồ dựng từ LiDAR + D435i, A\*,
+phanh phản xạ, và luật nhường đường giữa hai robot. Nhà `voice_house.sdf` có đồ đạc chắn giữa
 đường và một bậc thấp 12 cm (LiDAR không thấy khi lại gần, D435i thì thấy). Tạo lại nhà bằng
 `python3 tools/gen_voice_house.py unitree_go2_description/worlds/default.sdf > unitree_go2_description/worlds/voice_house.sdf`.
 
@@ -227,7 +227,7 @@ cd ~/Documents/Go2_assitant && python3 eval_sim.py --suite single|multi --trials
 `voice_sim.launch.py` chạy sim bằng **CycloneDDS** (`rmw:=`), giống Go2 thật. Với Fast DDS,
 `ros_gz_bridge` thỉnh thoảng ngừng gửi LiDAR/depth cho tiến trình mới sau vài lần tiến
 trình khác bị tắt ngang, và chỉ khỏi khi khởi động lại sim. `run_sim.py` tự đặt cùng RMW.
-Muốn chạy thêm script ROS của riêng bạn bên cạnh sim, đặt
+Để chạy thêm script ROS riêng song song với mô phỏng, đặt
 `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`.
 
 Người đi bộ (vật cản động): `python3 ~/Documents/Go2_assitant/movers.py --crowd 3`
@@ -294,7 +294,7 @@ ssh -i ~/.ssh/go2_key unitree@<ip-robot> \
 ros2 launch go2_bringup twin.launch.py
 ```
 
-Twin đi theo odometry LiDAR-IMU của chó (`rt/utlidar/robot_odom`), chân cử động
+Twin đi theo odometry LiDAR-IMU của robot (`rt/utlidar/robot_odom`), chân cử động
 theo `rt/lf/lowstate` (20 Hz). Bridge mặc định **không** chuyển LiDAR (tốn CPU và
 tranh Wi-Fi với pose); cần thì thêm `--lidar-rate 5`. Muốn thấy map/định vị của
 app Unitree Go thì thêm `--slam`: chấm đỏ là scan hiện tại đặt theo định vị của
@@ -310,7 +310,7 @@ iw dev wlo1 get power_save            # "on" là thủ phạm
 sudo iw dev wlo1 set power_save off
 ```
 
-Hotspot điện thoại cũng tự ngủ; router thật hoặc chế độ AP của chó ổn định hơn.
+Hotspot điện thoại cũng tự ngủ; router thật hoặc chế độ AP của robot ổn định hơn.
 
 Không đặt bridge trong `/tmp` của robot: robot xoá `/tmp` mỗi lần khởi động, mất
 file cấu hình Cyclone, bridge chết với `rmw handle is invalid` và vòng lặp cứ thế
@@ -362,12 +362,12 @@ rsync -a -e "ssh -i ~/.ssh/go2_key" unitree@<ip-robot>:maps/lab_slim ~/go2_maps/
 tools/map_from_bag.sh ~/go2_maps/lab_slim ~/go2_maps/lab
 ```
 
-**Map được đặt theo odometry của chính con chó** (`/utlidar/robot_odom`, có trộn
+**Map được đặt theo odometry của chính robot** (`/utlidar/robot_odom`, có trộn
 động học chân), không phải FAST-LIO. Lần quét thật đầu tiên (2026-09-11, hành lang
 vòng quanh khối nhà, đi 122 m): một nửa số điểm của L1 nằm trong 0.4 m — LiDAR gắn
 trên đầu gần như chỉ thấy mặt đất trước mũi. FAST-LIO không có gì để bám theo
 chiều đi, đo dư 27 % ở 9 m đầu rồi phân kỳ khi đang đi thẳng (map "nổ", `pcd_to_grid`
-đòi 296 GB). Odometry của chó khép cùng vòng đó còn lệch 1.2 m, lớp sàn dày 5 cm.
+đòi 296 GB). Odometry của robot khép cùng vòng đó còn lệch 1.2 m, lớp sàn dày 5 cm.
 Chi tiết trong `tools/odom_map.py`. Ở chỗ có tường gần xung quanh thì thử lại
 FAST-LIO: `METHOD=fastlio tools/map_from_bag.sh ...`.
 
@@ -375,7 +375,7 @@ Config FAST-LIO là `go2_localization/config/fast_lio_go2_real.yaml`. Ngoại th
 LiDAR→IMU trong đó **đo trên robot**, không lấy từ URDF: L1 gắn lộn ngược, chúc
 15°; để ma trận đơn vị (như config cũ trong `~/go2_mapping_dev` trên robot) là sai ~165°.
 
-### 6.3 Bảo chó đi tới điểm trên map của mình
+### 6.3 Điều hướng robot tới một điểm trên bản đồ đã xây dựng
 
 Cần một map từ mục 6.2 (`~/go2_maps/lab.{pcd,yaml,pgm}`).
 
@@ -392,14 +392,14 @@ ros2 launch go2_bringup go2_real.launch.py map:=$HOME/go2_maps/lab
 
 Trong RViz: đợi log `localised` (bộ định vị tự thử mọi hướng quanh điểm xuất phát
 lượt quét). Chấm đỏ (**Matched scan**) phải đè lên chấm xám (tường của map). Nếu
-chó không ở gần điểm xuất phát, dùng **2D Pose Estimate** chỉ đại khái chỗ nó
+robot không ở gần điểm xuất phát, dùng **2D Pose Estimate** chỉ đại khái chỗ nó
 đứng (hướng không cần đúng). Rồi **2D Goal Pose** để chọn đích.
 
 Trước lần chạy thật đầu tiên:
 
-1. Chó **đứng** (tay cầm: L2+A hai lần), đèn đầu xanh. Lúc nằm, dịch vụ vận
-   động từ chối lệnh: đo được `StopMove` trả `-1` khi chó đang nằm.
-2. Người cầm tay cầm đứng cạnh chó. **L2+B = giảm chấn khẩn cấp**, luôn dùng
+1. Robot **đứng** (tay cầm: L2+A hai lần), đèn đầu xanh. Lúc nằm, dịch vụ vận
+   động từ chối lệnh: đo được `StopMove` trả `-1` khi robot đang nằm.
+2. Người cầm tay cầm đứng cạnh robot. **L2+B = giảm chấn khẩn cấp**, luôn dùng
    được. Đẩy cần của tay cầm cũng giành lại quyền điều khiển.
 3. Đích đầu tiên cách 1–2 m, hành lang trống.
 4. Bridge tự `StopMove` khi mất lệnh 0.5 s (Wi-Fi rớt, Nav2 chết, gập laptop).
@@ -409,7 +409,7 @@ Trước lần chạy thật đầu tiên:
 1 cm; bám suốt 3 phút đi bộ, độ khớp 0.92–1.00) và trên robot thật (tự định vị
 khi đang nằm, đứng yên thì rung ±1 cm); Nav2 lập đường và phát lệnh 20 Hz tới
 `/go2/cmd_vel`; kênh lệnh chạy thử khô với vận tốc 0 (nhận lệnh → `Move` →
-`StopMove` sau 0.5 s). Chó thật đi theo lệnh `Move` đã kiểm chứng ngày
+`StopMove` sau 0.5 s). Robot thực đi theo lệnh `Move` đã kiểm chứng ngày
 2026-09-12 — nhưng **không phải qua Nav2**: costmap cục bộ của Nav2 bị các vệt
 địa hình rời rạc thổi phồng thành tường, planner từ chối lập đường. Xem 6.4.
 
@@ -417,14 +417,14 @@ Bộ định vị (`go2_localization/map_localizer.py`) khớp 2 giây quét g�
 map theo x, y, góc. Ba bài học đo được trên robot thật:
 - ICP (điểm–điểm lẫn điểm–đường) kẹt ở cực tiểu cục bộ 5–10° vì vật lặt vặt quanh
   robot. Tìm tương quan vét cạn (như Cartographer) rồi mới ICP thì về đúng.
-- LiDAR trên đầu nhìn thấy **chân trước của chính con chó**: một phần ba số điểm
+- LiDAR trên đầu nhìn thấy **chân trước của chính robot**: một phần ba số điểm
   của lượt quét. Có hộp lọc thân `scan_match.BODY_BOX` cho cả dựng map, định vị
   và Nav2.
 - Đứng yên mà cứ khớp lại liên tục thì chỉ thêm nhiễu. Giờ chỉ khớp lại sau khi
   đi 10 cm hoặc xoay 3°.
 
 
-### 6.4 Chó tự đi hết map (chạy trên máy tính của chó)
+### 6.4 Robot tự đi hết map (chạy trên máy tính của robot)
 
 Nav2 không dùng được ở đây: costmap cục bộ của nó bị các vệt địa hình rời rạc
 của L1 thổi phồng thành tường quanh chân, planner từ chối lập đường. Phần cục
@@ -433,7 +433,7 @@ bộ được thay bằng ba tầng, mỗi tầng có căn cứ:
 | tầng | thuật toán | khi nào | căn cứ |
 |---|---|---|---|
 | bám tuyến | **Regulated Pure Pursuit** | mặc định | Macenski et al., *Autonomous Robots* 2023; hệ điều hướng hầm mỏ trên robot 4 chân đạt 100 % / 717 m / 0.38–0.48 m/s chỉ bằng CPU với đúng bộ này |
-| né vật cản | **MPPI** | khi cung RPP bị chắn | Williams et al., *IEEE T-RO* 34(6) 2018; Macenski et al., *RAS* 168, 2023 xếp trên DWB |
+| tránh vật cản | **MPPI** | khi cung RPP bị chắn | Williams et al., *IEEE T-RO* 34(6) 2018; Macenski et al., *RAS* 168, 2023 xếp trên DWB |
 | lập lại đường | **A\*** trên lưới map | khi MPPI cũng bí | Nav2 SmacPlanner2D; A\* cho một đích, Dijkstra cho tour |
 
 Tuyến phủ toàn map vẫn lập bằng **Dijkstra** (`tools/plan_route.py`) — đó là truy
@@ -445,7 +445,7 @@ làm trên chính Go2 EDU (bộ xương hình thái + Dijkstra láng giềng g�
 # 1. laptop: lập tuyến phủ hết map
 python3 tools/plan_route.py --map ~/go2_maps/lab --start <x> <y>
 
-# 2. chép sang chó (một lần) và build bằng colcon ngay trên chó
+# 2. chép sang robot (một lần) và build bằng colcon ngay trên robot
 ssh unitree@<ip> 'mkdir -p ~/go2_ws/src'
 rsync -a --exclude __pycache__ go2_localization go2_navigation unitree@<ip>:go2_ws/src/
 scp ~/go2_maps/lab.{pcd,pgm,yaml} ~/go2_maps/lab_route.txt unitree@<ip>:go2_maps/
@@ -468,14 +468,14 @@ ros2 launch go2_bringup go2_real.launch.py map:=$HOME/go2_maps/lab \
     nav:=false localize:=false laser_scan:=false
 ```
 
-Chạy khô, không đụng tới chó: thêm `cmd_topic:=/go2/cmd_vel_dryrun`.
+Chạy khô, không đụng tới robot: thêm `cmd_topic:=/go2/cmd_vel_dryrun`.
 
-**Vì sao phải chạy trên chó.** Một lượt quét L1 là 128 kB. Đẩy sang laptop ở
+**Vì sao phải chạy trên robot.** Một lượt quét L1 là 128 kB. Đẩy sang laptop ở
 10 Hz là 1,9 MB/s — nghẽn liên kết, và liên kết nghẽn thì `/go2/odom` tụt từ
-151 Hz xuống 4 Hz. Bridge dừng chó sau 0,5 s không có lệnh, nên người nhìn thấy
-chó **đi–dừng–đi**. Đo trước và sau khi dời lên chó:
+151 Hz xuống 4 Hz. Bridge dừng robot sau 0,5 s không có lệnh, nên người nhìn thấy
+robot **đi–dừng–đi**. Đo trước và sau khi dời lên robot:
 
-| | trước (trên laptop) | sau (trên chó) |
+| | trước (trên laptop) | sau (trên robot) |
 |---|---|---|
 | `/go2/odom` laptop nhận | 4 Hz | 44 Hz |
 | `/go2/lidar/points` laptop nhận | 0,32 Hz (bridge phát 15 Hz) | không cần gửi |
@@ -492,7 +492,7 @@ Hai thứ khác cũng phải sửa mới hết giật:
   `pkill` hụt để lại bản cũ phát song song. Kiểm bằng
   `ps -o pid,args -C python3 | grep bridge` — phải chỉ có **một** dòng.
 
-**CPU hay GPU, Python hay C++.** Đo trên Orin Nano của chó (ngân sách một chu
+**CPU hay GPU, Python hay C++.** Đo trên Orin Nano của robot (ngân sách một chu
 kỳ 10 Hz là 100 ms):
 
 | việc | thời gian |
@@ -521,18 +521,18 @@ nặng CPU.
 **Những luật đến từ các lần chạy hỏng.**
 
 1. *Tiến độ là hình chiếu lên tuyến, chỉ tìm về phía trước.* Bản đầu chỉ tăng
-   chỉ số khi chó vào trong 0,35 m của điểm kế tiếp; lệch một chút là chỉ số
-   đứng im vĩnh viễn và chó đi lang thang theo con mồi đóng băng.
+   chỉ số khi robot vào trong 0,35 m của điểm kế tiếp; lệch một chút là chỉ số
+   đứng im vĩnh viễn và robot đi lang thang theo con mồi đóng băng.
 2. *Chấm điểm hướng theo độ bám tuyến, tuyệt đối không theo độ thoáng.* Bản đầu
    thưởng cho hướng thoáng hơn; hành lang này hở một bên ra ngoài trời nên nó
    bị hút sang phải và suýt đi ra khỏi nhà.
 3. *Mọi hướng còn phải được bản đồ cho phép.* Ô mà bản đồ chưa từng thấy bị coi
-   là vật cản, nên chó không rời được sàn đã khảo sát.
+   là vật cản, nên robot không rời được sàn đã khảo sát.
 4. *Xoay tại chỗ khi đích lệch quá 50°.* Không có nó, đích nằm sau lưng là
-   không thể với tới trong giới hạn lái, và chó chạy **thành vòng tròn**.
+   không thể với tới trong giới hạn lái, và robot chạy **thành vòng tròn**.
 5. *RPP phải tự giới hạn gia tốc.* Nav2 giao việc này cho node
    `velocity_smoother` riêng; ở đây không có, và thiếu nó vận tốc nhảy
-   0,25 m/s trong một chu kỳ — chó đặt chân theo cú nhảy đó.
+   0,25 m/s trong một chu kỳ — robot đặt chân theo cú nhảy đó.
 6. *Chi phí MPPI phải lấy trung bình theo bước, không phải tổng.* Cộng dồn thì
    lệch tuyến 20 bước đắt gấp 20 lần lệch 1 bước, nên **đứng im (≈11) rẻ hơn
    lách (≈48)** và bộ điều khiển rung tại chỗ trước vật cản thay vì đi vòng.
@@ -540,21 +540,21 @@ nặng CPU.
    116 m quanh toà nhà — đó là chuyến đi khác, không phải đường né.
 8. *Không lái khi định vị kém.* `map_localizer` phát chất lượng khớp qua
    `pose.covariance`; điểm dưới 0,6 kéo dài 3 s thì bộ điều khiển đứng yên.
-   Chó **nằm** thì 86 % số điểm quét là thân nó, chỉ còn ~400 điểm để khớp:
+   Robot **nằm** thì 86 % số điểm quét là thân nó, chỉ còn ~400 điểm để khớp:
    fitness rớt còn 0,38 và vị trí nhảy 10 m.
 
-Nguồn vật cản chính là `/go2/terrain/obstacles` — bản đồ độ cao do chính chó
-tính, đã ở hệ `base_link`, đã cắt bỏ thân chó, chỉ giữ ô cao hơn nền 12 cm;
+Nguồn vật cản chính là `/go2/terrain/obstacles` — bản đồ độ cao do chính robot
+tính, đã ở hệ `base_link`, đã cắt bỏ thân robot, chỉ giữ ô cao hơn nền 12 cm;
 7 kB một bản, nhỏ hơn lượt quét thô 18 lần. Đám mây L1 là nguồn phụ và được
-**cân bằng theo IMU** trước khi lọc chiều cao: thân chó chúi vài độ mỗi sải
+**cân bằng theo IMU** trước khi lọc chiều cao: thân robot chúi vài độ mỗi sải
 chân, ở 1,5 m phía trước sàn nâng 0,16 m trong hệ `base_link` và bị tính thành
-vật cản — chó phanh vì chính mặt đất nó đang đứng.
+vật cản — robot phanh vì chính mặt đất nó đang đứng.
 
 Kiểm chứng: `go2_navigation/test/test_tour_planners.py` mô phỏng trên chính map
 thật (bám tuyến mượt, MPPI đi vòng qua vật cản rồi trả lại cho RPP, A\* từ chối
 xuyên tường, A\* mở ít nút hơn Dijkstra). Trên robot thật 2026-09-12: bám tuyến
 lệch 0,08–0,18 m ở 0,45 m/s, 0 % tick phanh, định vị fitness 0,87–0,96 /
-rmse ~2 cm; chạy khô toàn bộ đường ống bằng `ros2 launch` trên chó.
+rmse ~2 cm; chạy khô toàn bộ đường ống bằng `ros2 launch` trên robot.
 
 **Còn nợ:** chạy trọn 250 m tour bằng kiến trúc ba tầng — dừng ở pin 22 %.
 
@@ -562,7 +562,7 @@ rmse ~2 cm; chạy khô toàn bộ đường ống bằng `ros2 launch` trên ch
 
 ### 6.5 Hợp nhất mọi cảm biến + AI + digital twin đầy đủ
 
-Mọi thứ dưới đây chạy **trên Orin của chó**; laptop chỉ hiển thị.
+Mọi thứ dưới đây chạy **trên Orin của robot**; laptop chỉ hiển thị.
 
 ```
 RealSense D435i ─ màu ─▶ YOLO11n (TensorRT FP16, GPU) ─▶ detection_range ─▶ người/vật 3D
@@ -574,7 +574,7 @@ L1 LiDAR ─▶ map_localizer (khớp map) ─▶ map→odom
 tour_driver hợp nhất vật cản: LiDAR + height map Unitree + depth camera + vòng né quanh người
 ```
 
-**Chạy khi test** (chó đứng, người cầm tay cầm bên cạnh, `L2+B` = giảm chấn khẩn):
+**Chạy khi test** (robot đứng, người cầm tay cầm bên cạnh, `L2+B` = giảm chấn khẩn):
 
 ```bash
 # robot — bridge, CHỈ MỘT bản (kiểm: ps -o args -C python3 | grep -c bridge  → 1)
@@ -595,7 +595,7 @@ ros2 launch go2_navigation go2_auto.launch.py map:=$HOME/go2_maps/lab init_x:=<x
 ros2 launch go2_bringup go2_real.launch.py map:=$HOME/go2_maps/lab onboard:=true fused_odom:=true
 ```
 
-**Hiệu chuẩn vị trí lắp camera (một lần, sau khi camera nhận):** chó đứng yên,
+**Hiệu chuẩn vị trí lắp camera (một lần, sau khi camera nhận):** robot đứng yên,
 nhìn thẳng vào tường/đồ vật trong 3 m, rồi `ros2 run go2_perception camera_calibrate`.
 Chiều cao, roll, pitch đo từ mặt sàn; x, y, yaw khớp tường với LiDAR. Ghi
 `~/go2_maps/camera_extrinsic.txt`, rồi khởi động lại launch. Chưa hiệu chuẩn thì
@@ -606,12 +606,12 @@ bảng thông số báo vàng "NOT calibrated" và node dùng giá trị đoán.
 1. Dải trên cùng xanh "OK". Đỏ thì nó ghi rõ lý do (topic nào im, cổng lái bị chặn vì sao).
 2. CAMERA: `connected`, màu/depth ~15 Hz, gyro ~200 Hz. Nếu `NOT connected: no RealSense on USB`
    xem mục camera không nhận bên dưới.
-3. TOPIC RATES: `odom/fused` ~40 Hz, `lidar/points` ~8–10 Hz, `terrain/obstacles` **>0 khi chó đứng**
+3. TOPIC RATES: `odom/fused` ~40 Hz, `lidar/points` ~8–10 Hz, `terrain/obstacles` **>0 khi robot đứng**
    (khi nằm Unitree không gửi height map — đo được, không phải lỗi).
-4. Đi chậm qua một cái thùng: RViz hiện ô xanh lam (depth) trên thùng; chó lách bằng MPPI
+4. Đi chậm qua một cái thùng: RViz hiện ô xanh lam (depth) trên thùng; robot lách bằng MPPI
    (NAVIGATION mode = `avoiding`), rồi về `tracking`.
-5. Người đứng trước chó: hộp đỏ có nhãn "person 90% 2.1 m" trên RViz, dòng "People in view",
-   và chó giữ khoảng cách rộng hơn.
+5. Người đứng trước robot: hộp đỏ có nhãn "person 90% 2.1 m" trên RViz, dòng "People in view",
+   và robot giữ khoảng cách rộng hơn.
 6. **San bằng khi đi:** nếu `Nearest: camera` hoặc `lidar` nhảy về < 1 m theo nhịp bước
    trên sàn trống, dấu san bằng sai — báo lại (xem ghi chú bên dưới).
 7. So `odom/fused` với `odom` thô: đi một vòng, dừng; nếu twin lệch khỏi map rõ rệt khi dùng
@@ -624,10 +624,10 @@ lặng hoàn toàn nghĩa là đầu cáp chưa nối dữ liệu tới Orin nà
 cắm **cùng camera + cùng cáp vào laptop** — laptop thấy `8086:0b3a` thì camera và cáp
 tốt, lỗi ở cổng dock (đảo đầu Type-C, thử cổng khác, hoặc cổng đó nối vào mainboard
 .161 chứ không phải Orin); laptop cũng không thấy thì do cáp (nhiều cáp C–C chỉ sạc,
-không có đường USB 3). Trên chó có bộ ghi sự kiện USB chạy nền: `tail ~/usb_watch.log`
+không có đường USB 3). Trên robot có bộ ghi sự kiện USB chạy nền: `tail ~/usb_watch.log`
 ngay sau khi cắm lại. Không cần khởi động lại gì: `realsense_node` tự dò lại mỗi 3 s.
 
-**Số đo trên Orin Nano của chó:**
+**Số đo trên Orin Nano của robot:**
 
 | | |
 |---|---|
@@ -637,12 +637,12 @@ ngay sau khi cắm lại. Không cần khởi động lại gì: `realsense_node
 | LiDAR cho twin (viz_relay) / đám mây thô | 6,2 kB/s / 1,9 MB/s |
 | RTT Wi-Fi khi chạy đủ hệ | 36 ms |
 
-**Lỗi thật đã bắt được trước khi test** (chạy khô trên chó và bài test trên laptop):
+**Lỗi thật đã bắt được trước khi test** (chạy khô trên robot và bài test trên laptop):
 
 - `level()` **quay ngược chiều** — thay vì triệt 0,16 m sàn nổi lên khi thân chúi, nó nhân đôi
   lên 0,32 m. Có cả trong `tour_driver` đang chạy. Sửa sang `Ry(pitch)Rx(roll)`. Dấu IMU kiểm
   bằng gia tốc kế (cùng dấu với pitch từ quaternion); phép thử sàn L1 ở góc 1–2° không phân
-  xử được vì sàn ngoài trời có dốc — **cần xác nhận khi chó bước** (mục 6 danh sách trên).
+  xử được vì sàn ngoài trời có dốc — **cần xác nhận khi robot bước** (mục 6 danh sách trên).
 - rclpy Foxy: `Node.__init__` dùng `with self.handle` — method tên `handle` trong node camera
   che mất nó, node chết lúc khởi tạo. Đã quét mọi node, không còn trùng tên.
 - Parser YAML của Foxy từ chối mảng trộn `0` với `0.05` → `ekf_node` chết; viết toàn số thực.
@@ -660,7 +660,7 @@ ngay sau khi cắm lại. Không cần khởi động lại gì: `realsense_node
 
 ---
 
-### 6.6 LiDAR Ouster OS1-32 SR và vụ chó treo
+### 6.6 LiDAR Ouster OS1-32 SR và vụ robot treo
 
 **Cảm biến:** `OS-1-32-U2-SR`, sn 122544004472, firmware v3.1.0. Đã cấu hình qua HTTP API
 (lưu vĩnh viễn trong cảm biến): IP tĩnh **192.168.123.40/24**, `udp_dest` **192.168.123.18**
@@ -672,17 +672,17 @@ ngay sau khi cắm lại. Không cần khởi động lại gì: `realsense_node
 curl http://192.168.123.40/api/v1/sensor/config
 curl -X POST http://192.168.123.40/api/v1/sensor/config --data-raw '{"udp_dest":"192.168.123.18"}'
 curl -X DELETE http://192.168.123.40/api/v1/system/network/ipv4/override   # bỏ IP tĩnh
-# driver ROS trên chó (không cần ouster-sdk — pip trên Ubuntu 20.04 cài không được)
+# driver ROS trên robot (không cần ouster-sdk — pip trên Ubuntu 20.04 cài không được)
 ros2 run go2_perception ouster_node          # hoặc go2_onboard.launch.py ouster:=true
 # xem riêng LiDAR trên laptop
 rviz2 -d $(ros2 pkg prefix go2_bringup)/share/go2_bringup/rviz/ouster.rviz
 ```
 
-Cổng LAN của chó **không dành riêng được** cho LiDAR: Orin chỉ có một card mạng dây
+Cổng LAN của robot **không dành riêng được** cho LiDAR: Orin chỉ có một card mạng dây
 (`eth0`) và đó là đường duy nhất tới mainboard 192.168.123.161. LiDAR dùng chung mạng với IP
 riêng. Vị trí lắp (`~/go2_maps/ouster_extrinsic.txt`) **chưa hiệu chuẩn**.
 
-**Vì sao chó treo (2026-09-13).** Ping vẫn trả lời nhưng SSH, `ps` và mọi dịch vụ đều đứng.
+**Vì sao robot treo (2026-09-13).** Ping vẫn trả lời nhưng SSH, `ps` và mọi dịch vụ đều đứng.
 Nhật ký kernel:
 
 ```
@@ -692,13 +692,13 @@ INFO: task jbd2/nvme0n1p1-:207 blocked for more than 241 seconds   (blk_queue_en
 ```
 
 Đường PCIe tới **ổ SSD hệ điều hành** rớt, hàng đợi đĩa đóng băng, mọi tiến trình cần đĩa
-treo theo. Treo khi và chỉ khi **OS1 lấy nguồn từ chó** — kể cả khi dây LAN của nó cắm vào
-laptop. Camera một mình chạy full 15 Hz thì ổn. Chuyển OS1 sang adapter ngoài: ổn, 0 lỗi
+treo theo. Treo khi và chỉ khi **OS1 lấy nguồn từ robot** — kể cả khi dây LAN của nó cắm vào
+laptop. Khi chạy đơn lẻ, camera đạt đủ 15 Hz. Chuyển OS1 sang adapter ngoài: ổn, 0 lỗi
 NVMe. Kết luận: **sụt áp trên đường nguồn dùng chung với SSD**. Để tự hành, cấp nguồn OS1 từ
 pin qua **bộ DC-DC riêng** (chịu dư công suất lúc khởi động, thêm tụ lọc), không chung đường
 với Orin. Cùng triệu chứng trên diễn đàn NVIDIA (Orin NX, "frozen state error detected").
 
-Đã cài thêm `go2-nvme-stable.service` (tắt ASPM, NVMe APST = 0) để giảm rủi ro; một mình nó
+Đã cài thêm `go2-nvme-stable.service` (tắt ASPM, NVMe APST = 0) để giảm rủi ro; riêng biện pháp này
 **không đủ** chống sụt áp. Gỡ: `sudo systemctl disable go2-nvme-stable`. Nhật ký hệ thống đã
 chuyển sang lưu vĩnh viễn để lần treo sau còn bằng chứng.
 
@@ -711,19 +711,19 @@ viz_relay, YOLO → camera từ 3 Hz lên **15 Hz**, IMU gyro 200 / accel 100 Hz
 
 ### 6.7 Hợp nhất 2 LiDAR + 3 IMU, hiệu chuẩn, quét map lại
 
-**Đã chạy trên chó (2026-09-15):**
+**Đã chạy trên robot (2026-09-15):**
 
 - **EKF** `robot_localization`: odometry của Go2 (vi phân) + tốc độ quay yaw từ **IMU Go2 + IMU
   D435i + IMU OS1** → `/go2/odom/fused`, **50 Hz**. Trên robot đi trên sàn (2D) các IMU góp
   tốc độ quay; gia tốc kế không dùng vì chân dậm gây rung.
-- **`lidar_merge`**: L1 + OS1 vào `base_link`, bỏ thân chó → `/go2/lidar/merged`. OS1 thấy
+- **`lidar_merge`**: L1 + OS1 vào `base_link`, bỏ thân robot → `/go2/lidar/merged`. OS1 thấy
   tường 360° xa 10 m (cho định vị/map), L1 thấy mặt đất sát chân (cho vật cản thấp).
   `map_localizer` và `camera_calibrate` tự dùng đám mây hợp nhất khi OS1 đã hiệu chuẩn.
 - Thử tải 3 phút đủ mọi cảm biến (nguồn OS1 mới): **0 lỗi NVMe**, CPU ~34%/lõi, 61 °C.
 
 **Thứ tự bắt buộc — mọi hợp nhất đều sai nếu vị trí lắp sai:**
 
-1. **Chó đứng yên trong hành lang có tường** (không nằm: L1 khi nằm thấy 86 % là thân chó).
+1. **Robot đứng yên trong hành lang có tường** (không nằm: L1 khi nằm thấy 86 % là thân robot).
    ```bash
    ros2 run go2_perception lidar_calibrate --ros-args -p seconds:=30.0   # OS1 so với L1
    ros2 run go2_perception camera_calibrate                               # camera
@@ -731,7 +731,7 @@ viz_relay, YOLO → camera từ 3 Hz lên **15 Hz**, IMU gyro 200 / accel 100 Hz
    `lidar_calibrate`: khớp sàn (roll/pitch/cao), dò mọi hướng trên tường (chịu được OS1 lắp
    ngược) — mỗi hướng ICP riêng, chấm bằng độ trùng trong vùng cả 2 cùng thấy — rồi ICP 6 bậc tự
    do. **Từ chối lưu** nếu rmse > 5 cm, trùng < 50 % (trong 10 cm), hoặc một vị trí lắp khác
-   khớp gần bằng (chênh < 0,08). Kết quả 2026-09-15 (chó đứng): x 0,245 y −0,039 z 0,104 m,
+   khớp gần bằng (chênh < 0,08). Kết quả 2026-09-15 (robot đứng): x 0,245 y −0,039 z 0,104 m,
    rpy −0,7/1,5/2,2°, rmse 1,2 cm, trùng 0,63. Bản cũ chỉ ICP ra sai (x 0,64 m, yaw 76°).
    `camera_calibrate` cần **sàn trống ~2 m trước camera**: vật sát ống kính bị tưởng là sàn
    (ra roll 92°) — nay bị chặn nếu roll > 20° hoặc pitch > 45°.
@@ -739,7 +739,7 @@ viz_relay, YOLO → camera từ 3 Hz lên **15 Hz**, IMU gyro 200 / accel 100 Hz
 3. **Quét map lại** bằng cả 2 LiDAR — map cũ chỉ từ L1 (thưa, nhiều đoạn mỏng, định vị chỉ đạt
    fitness 0,7–0,9):
    ```bash
-   bash tools/scan_map_fused.sh lab2        # trên laptop; dắt chó đi hết khu, về điểm đầu
+   bash tools/scan_map_fused.sh lab2        # trên laptop; dắt robot đi hết khu, về điểm đầu
    # map dựng thẳng từ odom bị lệch hướng (tường đôi) -> dựng lại có scan matching + loop closure:
    python3 tools/slam_map.py ~/go2_maps/lab2_<stamp> -o ~/go2_maps/lab2 \
        --cloud-topic /go2/lidar/merged --odom-topic /go2/odom --cloud-in-base --blind 0
@@ -749,10 +749,10 @@ viz_relay, YOLO → camera từ 3 Hz lên **15 Hz**, IMU gyro 200 / accel 100 Hz
    xa hơn odom 1,19–1,21 lần ở mọi tốc độ; map sửa bằng LiDAR dài 60 m, map odom 50 m. Vòng
    kín không lộ ra lỗi này (sai tỉ lệ vẫn khép vòng). Bridge nay nhân x/y odom với
    `--odom-scale 1.19` (mặc định); `1.0` = odom gốc. Map `lab` cũ dựng với odom gốc.
-   Map gửi lên chó: cắt z trong [−0,7; 2,2] m (3,5 triệu điểm) — định vị fitness 0,94–0,96, rmse 2,4 cm.
+   Map gửi lên robot: cắt z trong [−0,7; 2,2] m (3,5 triệu điểm) — định vị fitness 0,94–0,96, rmse 2,4 cm.
    `map_localizer` giờ subscribe best-effort (trước đó không nhận được `/go2/lidar/merged`).
 4. **Hiệu chuẩn lệch (bias) con quay hồi chuyển:** `go2_perception/imu_bias` lấy trung bình
-   mỗi gyro lúc chó đứng yên (odom báo không chạy, không xoay), trừ đi, rồi xoay về base_link
+   mỗi gyro lúc robot đứng yên (odom báo không chạy, không xoay), trừ đi, rồi xoay về base_link
    qua vị trí lắp đã đo; ghi ra `~/go2_maps/imu_bias.txt` và nạp lại khi khởi động.
    Lệch đo được: OS1 −0,23 °/s, IMU thân −0,32/−0,34/+0,17 °/s. Fuse gyro thô làm hướng trôi
    5°/phút; sau khi trừ lệch, đứng yên 60 s odom fuse chỉ lệch +0,05° (odom gốc +0,04°).
@@ -899,19 +899,19 @@ tour_driver ─▶ /go2/cmd_vel_raw ─▶ cmd_smoother (50 Hz, giới hạn gia
 | Thành phần | Trước | Sau (đo trên đường đi thật) |
 |---|---|---|
 | Odometry | chân Unitree: trôi hướng 1,9°/phút | KISS-ICP: 0,2°/phút |
-| Định vị | 2D, mất dấu ở góc rẽ | 3D: sai số trung vị 8 cm, p95 25 cm, không lúc nào mất dấu; vẫn vậy khi che 150° quanh chó 1 phút và khi khởi đầu lệch 1,5 m / 25° |
+| Định vị | 2D, mất dấu ở góc rẽ | 3D: sai số trung vị 8 cm, p95 25 cm, không lúc nào mất dấu; vẫn vậy khi che 150° quanh robot 1 phút và khi khởi đầu lệch 1,5 m / 25° |
 | Map sai | — | từ chối (fitness 0,41) |
 | Vật cản mặt đất | không thấy | bậc lên/xuống ≥12 cm, hố ≥10 cm, dốc >30°; 0 "hố" giả trên sân |
 | Người đứng giữa đường | kẹt 60 s | vượt qua trong 20,7 s (mô phỏng có độ trễ dáng đi) |
-| Lệnh xuống chó | nhảy 0↔0,3 m/s mỗi 0,1 s, có lúc đứt | 50 Hz đều, gia tốc ≤0,6 m/s², phanh ≤1,0 m/s² |
+| Lệnh xuống robot | nhảy 0↔0,3 m/s mỗi 0,1 s, có lúc đứt | 50 Hz đều, gia tốc ≤0,6 m/s², phanh ≤1,0 m/s² |
 
-**Khởi động:** chó phải bắt đầu gần điểm bắt đầu quét map (mặc định `init_x/y/yaw = 0`), hoặc đưa
+**Khởi động:** robot phải bắt đầu gần điểm bắt đầu quét map (mặc định `init_x/y/yaw = 0`), hoặc đưa
 2D Pose Estimate trong RViz — tìm trong ±2 m, ±30°. Tìm mù toàn map *không* được dùng: thử trên
 dữ liệu thật chỉ đúng 1/4 lần và nhận nhầm map của toà nhà khác 1/4 lần.
 
 ```bash
-bash tools/deploy_robot.sh                                   # từ laptop: copy + build trên chó
-# trên chó (bridge đã chạy với --allow-motion --max-vx 1.0):
+bash tools/deploy_robot.sh                                   # từ laptop: copy + build trên robot
+# trên robot (bridge đã chạy với --allow-motion --max-vx 1.0):
 ros2 launch go2_navigation go2_auto.launch.py map:=$HOME/go2_maps/yard cmd_topic:=/go2/cmd_vel_dryrun
 # twin trên laptop (mặc định odom_topic /go2/odom/lio):
 ros2 launch go2_bringup twin.launch.py

@@ -10,7 +10,7 @@ Lệnh trong các chương đó chạy nguyên văn sẽ không có gì xảy ra
 
 ---
 
-## 0. Cái gì trong sách đúng với con chó này (kiểm tra qua SSH, 2026-09-11)
+## 0. Cái gì trong sách đúng với robot này (kiểm tra qua SSH, 2026-09-11)
 
 | Sách nói | Thực tế trên robot | Hệ quả |
 |---|---|---|

@@ -38,8 +38,16 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <champ/utils/urdf_loader.h>
 
+#if __has_include(<tf2/LinearMath/Quaternion.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Quaternion.hpp>
+#else
 #include <tf2/LinearMath/Quaternion.h>
+#endif
+#if __has_include(<tf2/LinearMath/Matrix3x3.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Matrix3x3.hpp>
+#else
 #include <tf2/LinearMath/Matrix3x3.h>
+#endif
 #include <nav_msgs/msg/odometry.hpp>
 
 #include <sensor_msgs/msg/joint_state.hpp>

@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+install/
+log/
+
+# local python virtualenv, not part of the package set
+go2_sim/
+
+# editor settings
+.vscode/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# a venv moved aside by tools/setup_venv.sh after a Python upgrade
+go2_sim.py*-old/

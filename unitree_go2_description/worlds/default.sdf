@@ -5,9 +5,11 @@
     <spherical_coordinates>
       <surface_model>EARTH_WGS84</surface_model>
       <world_frame_orientation>ENU</world_frame_orientation>
-      <latitude_deg>30.0444</latitude_deg>
-      <longitude_deg>31.2357</longitude_deg>
-      <elevation>74.0</elevation>
+      <!-- HCMUTE campus (1 Vo Van Ngan, Thu Duc, HCMC) — keeps sim GPS numbers
+           in the same UTM zone / magnetic environment as the outdoor tests. -->
+      <latitude_deg>10.8506</latitude_deg>
+      <longitude_deg>106.7718</longitude_deg>
+      <elevation>10.0</elevation>
       <heading_deg>0</heading_deg>
     </spherical_coordinates>
 

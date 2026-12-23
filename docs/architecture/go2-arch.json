@@ -1,0 +1,551 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiến trúc ROS 2 — Unitree Go2",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/NhanHuynh2006/Go2_sim",
+      "revision": "fa59abfc65bc49fa5d351573e2ad7bf635761f1d"
+    },
+    "viewBox": [
+      1320,
+      710
+    ],
+    "views": [
+      {
+        "id": "uoc-luong",
+        "label": "Ước lượng vị trí",
+        "focus": [
+          "gazebo",
+          "bringup",
+          "cloudts",
+          "slam",
+          "ekf",
+          "eval"
+        ],
+        "note": "Từ cảm biến thô đến quỹ đạo được chấm điểm bằng ground truth của Gazebo."
+      },
+      {
+        "id": "dieu-khien",
+        "label": "Vòng điều khiển",
+        "focus": [
+          "ekf",
+          "nav2",
+          "calib",
+          "voice",
+          "safety",
+          "champ"
+        ],
+        "note": "Hai nguồn lệnh độc lập cùng đổ về /cmd_vel của CHAMP."
+      },
+      {
+        "id": "tri-giac",
+        "label": "Tri giác",
+        "focus": [
+          "bringup",
+          "percep",
+          "scene",
+          "ekf"
+        ],
+        "note": "Ảnh độ sâu và YOLO nâng lên 3D, tích luỹ thành scene graph trong frame map."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "gazebo",
+      "type": "external",
+      "label": "Gazebo Harmonic",
+      "sublabel": "unitree_go2_sim · cảm biến",
+      "tag": "hoặc robot thật",
+      "pos": [
+        72,
+        224
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "unitree_go2_sim/launch/unitree_go2_launch.py",
+          "label": "launch mô phỏng"
+        }
+      ]
+    },
+    {
+      "id": "champ",
+      "type": "backend",
+      "label": "CHAMP",
+      "sublabel": "quadruped_controller",
+      "tag": "gait 0.3 / 0.25 / 0.5",
+      "pos": [
+        72,
+        520
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "champ_base/src/quadruped_controller.cpp",
+          "line": 36,
+          "end_line": 106
+        }
+      ]
+    },
+    {
+      "id": "bringup",
+      "type": "messagebus",
+      "label": "go2_bringup",
+      "sublabel": "topic_adapter · hợp đồng",
+      "tag": "10 topic chuẩn",
+      "pos": [
+        402,
+        224
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_bringup/config/interfaces.yaml",
+          "label": "hợp đồng topic"
+        },
+        {
+          "path": "go2_bringup/go2_bringup/topic_adapter.py",
+          "line": 62,
+          "end_line": 73
+        }
+      ]
+    },
+    {
+      "id": "cloudts",
+      "type": "backend",
+      "label": "cloud_timestamper",
+      "sublabel": "thêm field time · lọc điểm",
+      "tag": "bỏ ~48% điểm hỏng",
+      "pos": [
+        402,
+        80
+      ],
+      "size": [
+        190,
+        84
+      ],
+      "sources": [
+        {
+          "path": "go2_localization/go2_localization/cloud_timestamper.py",
+          "line": 47,
+          "end_line": 87
+        }
+      ]
+    },
+    {
+      "id": "slam",
+      "type": "backend",
+      "label": "LiDAR odometry / SLAM",
+      "sublabel": "FAST-LIO2 · KISS-ICP · 2D",
+      "tag": "ATE 0.022 m",
+      "pos": [
+        732,
+        80
+      ],
+      "size": [
+        190,
+        84
+      ]
+    },
+    {
+      "id": "eval",
+      "type": "database",
+      "label": "traj_logger + metrics",
+      "sublabel": "TUM/CSV · chấm điểm ATE",
+      "tag": "so với ground truth",
+      "pos": [
+        1062,
+        80
+      ],
+      "size": [
+        190,
+        84
+      ],
+      "sources": [
+        {
+          "path": "go2_localization/go2_localization/traj_logger.py",
+          "line": 36,
+          "end_line": 111
+        }
+      ]
+    },
+    {
+      "id": "ekf",
+      "type": "backend",
+      "label": "EKF toàn cục (map)",
+      "sublabel": "GPS + IMU + odometry chân",
+      "tag": "phát TF map→odom",
+      "pos": [
+        732,
+        224
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_localization/go2_localization/gps_covariance_relay.py",
+          "line": 29,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "nav2",
+      "type": "backend",
+      "label": "Nav2",
+      "sublabel": "planner · controller · BT",
+      "tag": "4/4 goal đạt",
+      "pos": [
+        1062,
+        224
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_navigation/launch/navigation.launch.py",
+          "label": "server khai báo tại chỗ"
+        }
+      ]
+    },
+    {
+      "id": "percep",
+      "type": "backend",
+      "label": "go2_perception",
+      "sublabel": "depth_noise · YOLO · 3D",
+      "tag": "sai số cự ly −0.1 m",
+      "pos": [
+        402,
+        372
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_perception/go2_perception/detection_range.py",
+          "line": 31,
+          "end_line": 65
+        }
+      ]
+    },
+    {
+      "id": "scene",
+      "type": "database",
+      "label": "scene_graph · gsplat",
+      "sublabel": "vật thể bền vững + dataset",
+      "tag": "xuất sau 3 lần thấy",
+      "pos": [
+        732,
+        372
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_perception/go2_perception/scene_graph.py",
+          "line": 81,
+          "end_line": 120
+        }
+      ]
+    },
+    {
+      "id": "calib",
+      "type": "backend",
+      "label": "cmd_vel_calibrator",
+      "sublabel": "quy lệnh Nav2 về gait",
+      "tag": "×0.41 · ×0.59",
+      "pos": [
+        1062,
+        372
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_navigation/go2_navigation/cmd_vel_calibrator.py",
+          "line": 39,
+          "end_line": 62
+        }
+      ]
+    },
+    {
+      "id": "safety",
+      "type": "security",
+      "label": "safety_layer",
+      "sublabel": "cap · watchdog · veto",
+      "tag": "chỉ nơi này ghi /cmd_vel",
+      "pos": [
+        402,
+        520
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_voice/go2_voice/safety_layer.py",
+          "line": 38,
+          "end_line": 97
+        }
+      ]
+    },
+    {
+      "id": "voice",
+      "type": "frontend",
+      "label": "intent_parser",
+      "sublabel": "lệnh tiếng Việt → Twist",
+      "tag": "5000 fuzz sạch",
+      "pos": [
+        732,
+        520
+      ],
+      "size": [
+        190,
+        88
+      ],
+      "sources": [
+        {
+          "path": "go2_voice/go2_voice/intent_parser.py",
+          "line": 142,
+          "end_line": 226
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Nền tảng robot: mô phỏng hoặc phần cứng",
+      "wraps": [
+        "gazebo",
+        "champ"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Cổng ghi /cmd_vel",
+      "wraps": [
+        "safety"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "sensors",
+      "from": "gazebo",
+      "to": "bringup",
+      "label": "LiDAR · D455 · GPS/IMU",
+      "variant": "emphasis"
+    },
+    {
+      "id": "odom-in",
+      "from": "champ",
+      "to": "bringup",
+      "label": "/odom · /joint_states"
+    },
+    {
+      "id": "cloud-raw",
+      "from": "bringup",
+      "to": "cloudts",
+      "label": "/velodyne_points/points",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "fusion-in",
+      "from": "bringup",
+      "to": "ekf",
+      "label": "/gps/fix · /imu · /odom",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "depth-in",
+      "from": "bringup",
+      "to": "percep",
+      "label": "/d455/depth_image",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 43
+    },
+    {
+      "id": "cloud-fixed",
+      "from": "cloudts",
+      "to": "slam",
+      "label": "points_t (có time)",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "slam-traj",
+      "from": "slam",
+      "to": "eval",
+      "label": "quỹ đạo ước lượng",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "ekf-traj",
+      "from": "ekf",
+      "to": "eval",
+      "label": "/odometry/global",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "via": [
+        [
+          827,
+          194
+        ],
+        [
+          1157,
+          194
+        ]
+      ]
+    },
+    {
+      "id": "truth",
+      "from": "gazebo",
+      "to": "eval",
+      "label": "/gazebo/odom — ground truth",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          167,
+          40
+        ],
+        [
+          1157,
+          40
+        ]
+      ]
+    },
+    {
+      "id": "ekf-nav",
+      "from": "ekf",
+      "to": "nav2",
+      "label": "TF map→odom",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "ekf-pose",
+      "from": "ekf",
+      "to": "scene",
+      "label": "pose trong frame map",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 43
+    },
+    {
+      "id": "det3d",
+      "from": "percep",
+      "to": "scene",
+      "label": "/detections_3d",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "nav-cmd",
+      "from": "nav2",
+      "to": "calib",
+      "label": "/cmd_vel_nav",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 43
+    },
+    {
+      "id": "calib-out",
+      "from": "calib",
+      "to": "champ",
+      "label": "/cmd_vel hiệu chỉnh",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "via": [
+        [
+          1157,
+          660
+        ],
+        [
+          167,
+          660
+        ]
+      ]
+    },
+    {
+      "id": "voice-cmd",
+      "from": "voice",
+      "to": "safety",
+      "label": "/voice/cmd",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "safe-out",
+      "from": "safety",
+      "to": "champ",
+      "label": "/cmd_vel kiểm duyệt",
+      "variant": "security",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDy": 22
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Định vị",
+      "items": [
+        "EKF toàn cục là nơi duy nhất phát TF map→odom",
+        "cloud_timestamper thêm field time Gazebo thiếu và lọc ~48% điểm hỏng",
+        "FAST-LIO2 0.022 m ATE · slam_toolbox 0.086 m trên quãng 15 m"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Điều hướng và tri giác",
+      "items": [
+        "Server Nav2 khai báo tại chỗ vì nav2_bringup không cho remap cmd_vel",
+        "cmd_vel_calibrator ×0.41 dài, ×0.59 xoay, luôn kẹp trong giới hạn gait",
+        "scene_graph chỉ xuất vật thể sau 3 lần thấy, độ tin cậy trên 0.5"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "An toàn",
+      "items": [
+        "safety_layer là publisher /cmd_vel duy nhất; bốn guard chỉ giảm chuyển động",
+        "Veto vật cản: dừng ở 0.6 m, giảm dần từ 1.2 m, veto cả khi mất dữ liệu",
+        "Trễ /voice/text đến /cmd_vel: trung vị 30 ms, p95 88 ms"
+      ]
+    }
+  ]
+}

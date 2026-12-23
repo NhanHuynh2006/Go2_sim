@@ -1,0 +1,78 @@
+# FAST-LIO2 on the Go2's OWN LiDAR (the built-in Unitree L1), not the added
+# Velodyne. This is the configuration a real Go2 can actually run: the L1 ships
+# on the robot, covers the full 360 deg, and needs nothing bought.
+#
+# Differences from the Velodyne config: 30 rings instead of 16, 30 m of range
+# instead of 60, and a much sparser cloud (6.8k valid points per sweep against
+# 27k) because 62 % of the L1's returns come back non-finite in Gazebo.
+#
+#   ros2 run go2_localization cloud_timestamper --ros-args -p use_sim_time:=true
+#   ros2 launch fast_lio mapping.launch.py \
+#       config_file:=$(ros2 pkg prefix go2_localization)/share/go2_localization/config/fast_lio_go2.yaml
+#
+# Three settings here are specific to this simulator and are the ones that break
+# FAST-LIO if copied from a Velodyne dataset config:
+#
+#  * lid_topic is /velodyne_points/points_t, not the raw cloud. gz-sensors
+#    publishes no per-point time field and leaves ~48 % of the points at inf/NaN;
+#    cloud_timestamper adds the field and drops the invalid points (FINDINGS F14).
+#  * timestamp_unit: 0 (seconds). cloud_timestamper writes float32 seconds within
+#    the sweep; a Velodyne driver would write microseconds (2).
+#  * scan_line: 16 — the model is a VLP-16, not the 32-beam default.
+/**:
+    ros__parameters:
+        feature_extract_enable: false
+        # 1, not 3: the L1 returns 6.8k valid points per sweep against the
+        # Velodyne's 27k, and dropping two thirds of those leaves the iterated
+        # EKF with too little to constrain itself.
+        point_filter_num: 1
+        max_iteration: 4
+        filter_size_surf: 0.3
+        filter_size_map: 0.3
+        cube_side_length: 500.0
+        runtime_pos_log_enable: false
+        map_file_path: "./go2_fastlio.pcd"
+
+        common:
+            lid_topic:  "/unitree_lidar/points_t"
+            imu_topic:  "/imu/data"
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 2                # Velodyne
+            scan_line: 30                # Unitree L1: 30 rings over +/-45 deg
+            scan_rate: 10
+            timestamp_unit: 0            # seconds (cloud_timestamper)
+            blind: 1.0                   # the robot's own legs sit inside 1 m
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree: 360.0
+            det_range: 30.0              # the L1 stops at 30 m
+            extrinsic_est_en: false
+            # LiDAR w.r.t. IMU, from the URDF: base_link -> velodyne_base_link
+            # (0.2, 0, 0.08) -> velodyne (0, 0, 0.0377); imu_link sits on trunk,
+            # which is base_link with identity. Axes agree, so R is identity.
+            # The L1 is not mounted level like the Velodyne: the URDF puts it at
+            # rpy (2.879, 0, 1.5705) - 165 deg of roll and 90 deg of yaw, which
+            # is how it actually sits on the Go2's head. Feeding FAST-LIO the
+            # Velodyne's identity rotation made it diverge to 11 853 m, because
+            # the IMU and the LiDAR then disagreed about which way was down.
+            extrinsic_T: [0.25, -0.038, -0.03]
+            extrinsic_R: [ 0.000296,  0.965720,  0.259585,
+                           1.000000, -0.000286, -0.000077,
+                           0.000000,  0.259585, -0.965720]
+
+        publish:
+            path_en: true
+            scan_publish_en: true
+            dense_publish_en: false
+            scan_bodyframe_pub_en: false
+
+        pcd_save:
+            pcd_save_en: false
+            interval: -1

@@ -1,0 +1,15 @@
+[Unit]
+Description=Go2 Orin at maximum performance (15W mode + jetson_clocks), every boot
+After=nvpmodel.service multi-user.target
+Wants=nvpmodel.service
+
+[Service]
+Type=oneshot
+# nvpmodel.service applies its saved mode at boot; wait for it, or jetson_clocks
+# pins frequencies that nvpmodel then lowers again
+ExecStartPre=/bin/sleep 10
+ExecStart=/usr/local/sbin/go2_max_performance.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

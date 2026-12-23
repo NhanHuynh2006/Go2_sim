@@ -44,8 +44,14 @@ StateEstimation::StateEstimation():
     base_broadcaster_ =
       std::make_unique<tf2_ros::TransformBroadcaster>(*this);
       
+#if __has_include(<message_filters/subscriber.hpp>)
+    // Lyrical's message_filters takes an rclcpp::QoS and has no default for it.
+    joint_states_subscriber_.subscribe(this, "joint_states", rclcpp::QoS(10));
+    foot_contacts_subscriber_.subscribe(this, "foot_contacts", rclcpp::QoS(10));
+#else
     joint_states_subscriber_.subscribe(reinterpret_cast<rclcpp::Node*>(this),  "joint_states");
     foot_contacts_subscriber_.subscribe(reinterpret_cast<rclcpp::Node*>(this), "foot_contacts");
+#endif
 
     this->sync = std::make_unique<Sync>(
         SyncPolicy(10), 
@@ -151,7 +157,12 @@ void StateEstimation::publishFootprintToOdom_()
 
     rclcpp::Time current_time = clock_.now();
 
-    double vel_dt = (current_time - last_vel_time_).nanoseconds()/1e-9;
+    // Dividing by 1e-9 multiplies by a billion: this was out by a factor of
+    // 1e18, so /odom/raw integrated to ~1e16 m within a second of startup. The
+    // dead-reckoned pose was unusable, and only the twist (which is computed
+    // separately) survived - which is why the EKFs downstream, fusing velocity,
+    // still looked healthy. See FINDINGS F16.
+    double vel_dt = (current_time - last_vel_time_).nanoseconds() / 1e9;
     last_vel_time_ = current_time;
     //rotate in the z axis
     //https://en.wikipedia.org/wiki/Rotation_matrix

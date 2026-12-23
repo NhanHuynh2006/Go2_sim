@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
-<xacro:macro name="unitree_go2_gazebo" params="robot_controllers">
+<xacro:macro name="unitree_go2_gazebo" params="robot_controllers p:='' ns:=''">
   <!-- Gazebo Sim plugins -->
   <gazebo>
     <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
@@ -28,7 +28,13 @@
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>${robot_controllers}</parameters>
+      <!-- Plain name: the <ros><namespace> below already prefixes it, and
+           naming it "go2_0/robot_state_publisher" made gz_ros2_control look for
+           /go2_0/go2_0/robot_state_publisher. -->
       <robot_param_node>robot_state_publisher</robot_param_node>
+      <ros>
+        <namespace>${ns}</namespace>
+      </ros>
     </plugin>
   </gazebo>
 
@@ -36,9 +42,9 @@
         <gazebo>
             <plugin filename="gz-sim-odometry-publisher-system"
                 name="gz::sim::systems::OdometryPublisher">
-                <odom_frame>odom</odom_frame>
-                <robot_base_frame>base_link</robot_base_frame>
-                <odom_topic>/odom</odom_topic>
+                <odom_frame>${p}odom</odom_frame>
+                <robot_base_frame>${p}base_link</robot_base_frame>
+                <odom_topic>/${p}odom</odom_topic>
                 <odom_publish_frequency>50</odom_publish_frequency>
             </plugin>
         </gazebo>
@@ -49,8 +55,8 @@
                 <always_on>true</always_on>
                 <update_rate>100</update_rate>
                 <visualize>true</visualize>
-                <topic>imu/data</topic>
-                <gz_frame_id>imu_link</gz_frame_id>
+                <topic>${p}imu/data</topic>
+                <gz_frame_id>${p}imu_link</gz_frame_id>
                 <imu>
                     <angular_velocity>
                         <x>
@@ -99,19 +105,28 @@
             </sensor>
         </gazebo>
 
-        <!-- GPS / NavSat plugin — simulates u-blox standard GPS (~0.5 m horizontal noise) -->
+        <!-- GPS / NavSat plugin — simulates u-blox standard GPS (~0.5 m horizontal noise)
+
+             UNITS WARNING: gz-sensors applies the horizontal position noise to
+             latitude/longitude in DEGREES, not metres (NavSatSensor::Update calls
+             Apply() on the angle in degrees). A stddev of 0.5 here means 0.5 deg
+             ~ 55 km of error, which is what this file used to declare.
+             0.5 m / 111320 m-per-deg = 4.4915e-6 deg. Vertical noise is applied to
+             the altitude in metres, so 0.8 there really is 0.8 m.
+             Longitude degrees are shorter by cos(lat): at 10.85 deg N the same
+             angular sigma is 0.49 m, i.e. within 2% of the horizontal spec. -->
         <gazebo reference="gps_link">
             <sensor name="navsat_sensor" type="navsat">
                 <always_on>true</always_on>
                 <update_rate>10</update_rate>
-                <topic>gps/fix</topic>
-                <gz_frame_id>gps_link</gz_frame_id>
+                <topic>${p}gps/fix</topic>
+                <gz_frame_id>${p}gps_link</gz_frame_id>
                 <navsat>
                     <position_sensing>
                         <horizontal>
                             <noise type="gaussian">
                                 <mean>0.0</mean>
-                                <stddev>0.5</stddev>
+                                <stddev>4.4915e-6</stddev>
                             </noise>
                         </horizontal>
                         <vertical>
@@ -154,11 +169,11 @@
                         <far>200</far>
                     </clip>
                 </camera>
-                <gz_frame_id>camera_link</gz_frame_id>
+                <gz_frame_id>${p}camera_link</gz_frame_id>
                 <always_on>1</always_on>
                 <update_rate>10</update_rate>
                 <visualize>1</visualize>
-                <topic>rgb_image</topic>
+                <topic>${p}rgb_image</topic>
             </sensor>
         </gazebo>
 

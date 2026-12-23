@@ -1,0 +1,39 @@
+# KISS-ICP for the simulated Go2.
+#
+#   ros2 run go2_localization cloud_timestamper --ros-args -p use_sim_time:=true
+#   ros2 run kiss_icp kiss_icp_node --ros-args \
+#       -r pointcloud_topic:=/velodyne_points/points_t \
+#       --params-file $(ros2 pkg prefix go2_localization)/share/go2_localization/config/kiss_icp_go2.yaml \
+#       -p use_sim_time:=true
+#
+# Two settings carry the findings behind them (FINDINGS F12, F14):
+#
+#  * base_frame is empty on purpose. Pointed at base_link it went through the TF
+#    chain, and while base_footprint->base_link still carried the body's yaw the
+#    registration was garbage: 45.7 m ATE against 6.4 m without it. The frame
+#    problem is fixed now, but registering in the sensor frame costs nothing and
+#    removes a dependency on TF timing.
+#  * publish_odom_tf is false: the global EKF owns map->odom and a second
+#    publisher on the same edge breaks every lookup.
+kiss_icp_node:
+  ros__parameters:
+    base_frame: ""
+    lidar_odom_frame: "odom_lidar"
+    publish_odom_tf: false
+    invert_odom_tf: false
+    position_covariance: 0.1
+    orientation_covariance: 0.1
+    data:
+      deskew: true          # cloud_timestamper supplies the per-point time
+      max_range: 40.0
+      min_range: 1.0        # inside 1 m is the robot's own body
+    mapping:
+      voxel_size: 0.3
+      max_points_per_voxel: 20
+    adaptive_threshold:
+      initial_threshold: 1.0
+      min_motion_th: 0.05
+    registration:
+      max_num_iterations: 500
+      convergence_criterion: 0.0001
+      max_num_threads: 0

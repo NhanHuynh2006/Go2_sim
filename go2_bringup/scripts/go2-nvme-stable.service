@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the Orin NVMe out of PCIe/NVMe low-power states (Go2 disk freeze fix)
+DefaultDependencies=no
+After=local-fs.target
+Before=basic.target network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/go2_nvme_stable.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

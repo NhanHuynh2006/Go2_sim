@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Fast DDS profile for talking to a real Go2 from ROS 2 Lyrical (Fast DDS 3).
+
+  Fast DDS 3 announces every endpoint's type as an XTypes TypeObject. The
+  robot's CycloneDDS 0.10 cannot parse it and the whole process dies:
+
+      dq.builtin: type [INVALID ...]: ddsi_xt_type_init_impl with invalid type object
+
+  A single `ros2 topic echo` on the laptop was enough to kill the hardware
+  bridge. Humble's Fast DDS 2.x never sent these, which is why the same setup
+  worked there (docs/FINDINGS.md F21). Types still match by name, so nothing is
+  lost by not propagating them.
+
+      export FASTDDS_DEFAULT_PROFILES_FILE=$(ros2 pkg prefix go2_bringup)/share/go2_bringup/config/fastdds_go2.xml
+-->
+<dds xmlns="http://www.eprosima.com">
+    <profiles>
+        <participant profile_name="go2_no_type_propagation" is_default_profile="true">
+            <rtps>
+                <propertiesPolicy>
+                    <properties>
+                        <property>
+                            <name>fastdds.type_propagation</name>
+                            <value>disabled</value>
+                        </property>
+                    </properties>
+                </propertiesPolicy>
+            </rtps>
+        </participant>
+    </profiles>
+</dds>

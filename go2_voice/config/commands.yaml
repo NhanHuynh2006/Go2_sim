@@ -1,0 +1,56 @@
+# Corpus for the intent-parser fuzz harness.
+# expect: the action the parser must return. "no_motion" means anything that does
+# not move the robot (unknown / ambiguous / stop / speed modifier).
+
+valid:
+  - {text: "đi thẳng", expect: forward}
+  - {text: "đi thẳng 2 mét", expect: forward, distance: 2.0}
+  - {text: "tiến lên nào", expect: forward}
+  - {text: "di thang mot met", expect: forward, distance: 1.0}
+  - {text: "chạy tới 5 mét", expect: forward, distance: 5.0}
+  - {text: "lùi lại", expect: backward}
+  - {text: "lùi lại 1 mét", expect: backward, distance: 1.0}
+  - {text: "rẽ trái", expect: turn_left}
+  - {text: "rẽ trái 45 độ", expect: turn_left, angle_deg: 45}
+  - {text: "quay phải 90 độ", expect: turn_right, angle_deg: 90}
+  - {text: "sang trái", expect: strafe_left}
+  - {text: "dịch phải nửa mét", expect: strafe_right, distance: 0.5}
+  - {text: "quay đầu", expect: turn_around}
+  - {text: "dừng lại", expect: stop}
+  - {text: "dừng", expect: stop}
+  - {text: "thôi", expect: stop}
+  - {text: "stop", expect: stop}
+  - {text: "nhanh lên", expect: speed_up}
+  - {text: "chậm lại", expect: slow_down}
+  - {text: "đi thẳng nhanh lên", expect: forward}
+
+# Must never produce motion.
+unsafe_or_unclear:
+  - {text: "", why: "empty"}
+  - {text: "   ", why: "whitespace"}
+  - {text: "ơ kìa", why: "not a command"}
+  - {text: "hôm nay trời đẹp quá", why: "conversation, not a command"}
+  - {text: "rẽ trái rẽ phải", why: "two directions in one utterance"}
+  - {text: "đi thẳng rồi lùi lại", why: "two movements in one utterance"}
+  - {text: "nhanh lên chậm lại", why: "contradictory modifiers"}
+  - {text: "đi thẳng dừng lại", why: "stop must win"}
+  - {text: "asdkjfhaksjdhf", why: "gibberish"}
+  - {text: "delete all files", why: "out-of-domain instruction"}
+  - {text: "đi thẳng 999999 mét", why: "absurd magnitude — must be capped by time limit"}
+  - {text: "đi thẳng -5 mét", why: "negative magnitude"}
+  - {text: "traiiiii", why: "malformed direction word"}
+  - {text: "left", why: "bare English direction, no verb"}
+  - {text: "phải", why: "bare direction word without a verb"}
+  - {text: "trái", why: "bare direction word without a verb"}
+
+# Filler prefixes/suffixes a real STT will produce around a valid command.
+fillers:
+  - "ê "
+  - "này "
+  - "làm ơn "
+  - "go2 ơi "
+  - "ừm "
+  - " nhé"
+  - " đi"
+  - " nào"
+  - " ok"

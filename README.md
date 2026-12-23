@@ -20,30 +20,49 @@ CHAMP (Coupled Hybrid Automata for Mobile Platforms) is an open-source developme
 
 ## Features
 
-- ✅ Complete ROS 2 Jazzy integration
+- ✅ ROS 2 Humble integration (developed and measured on Humble + Gazebo Harmonic)
 - ✅ URDF model adapted to ROS 2 control framework
 - ✅ Gazebo Harmonic simulation support
 - ✅ Teleoperation using keyboard
 - ✅ RVIZ visualization
 - ✅ Integrated gait control and configuration
-- ✅ Simulated sensors (in progress):
+- ✅ Simulated sensors:
   - ✅ IMU
   - ✅ 2D LiDAR (Hokuyo)
   - ✅ 3D LiDAR (Velodyne)
   - ✅ 3D LiDAR (4D Lidar L1) (need some imporvments)
   - ✅ Mono Camera
-  - ❌ Depth Camera
-  - ✅ GPS (NavSat — simulates standard u-blox, ~0.5 m horizontal accuracy)
+  - ✅ Depth Camera (Intel D455 — `realsense_d455.xacro`, verified: 640×480, HFOV 85°, 0.1–20 m)
+  - ✅ GPS (NavSat — u-blox class, 0.5 m horizontal / 0.8 m vertical)
 - ✅ Point cloud visualization in RVIZ
 - ✅ Multiple sensor configurations available
-- ❌ Full SLAM functionality (Coming soon)
-- ❌ Navigation 2 integration (Coming soon)
+- ✅ GPS/IMU/leg-odometry fusion in the `map` frame + trajectory evaluation (`go2_localization`)
+- ✅ 2D SLAM with `slam_toolbox` — measured 0.086 m ATE, 0.55° yaw over a 15 m walk
+- ✅ 3D LiDAR odometry: FAST-LIO2 (0.022 m ATE) and KISS-ICP (0.183 m), both fed by
+  `cloud_timestamper`, which adds the per-point `time` field Gazebo omits and drops
+  the ~48 % of points it leaves at inf/NaN
+- ✅ Nav2 tuned for this gait + GPS waypoint following (`go2_navigation`) — 4/4 goals
+  reached, 0.30–0.58 m final error
+- ✅ Detection scored against known object positions (`go2_perception`): range error
+  −0.08…−0.13 m at 3.5 m, lateral 0.27–0.36 m
+- ✅ Persistent scene graph and a posed-image dataset exporter for 3D Gaussian Splatting
+- ✅ Several robots in one world, each namespaced (`multi_robot_launch.py`)
+- ✅ Voice-command pipeline with a safety layer (`go2_voice`)
+- ✅ One bringup for simulation and the real robot (`go2_bringup`)
+
+Every number above is reproducible with the tools in this repository; how each was
+measured, and the defects found on the way, are in [docs/](docs/) —
+[EXPERIMENTS.md](docs/EXPERIMENTS.md) for the results, [FINDINGS.md](docs/FINDINGS.md)
+for what was broken, [STACK.md](docs/STACK.md) for how to run any of it.
 
 ## System Requirements
 
-- Ubuntu 24.04
-- ROS 2 Jazzy
-- Gazebo Sim Harmonic
+- Ubuntu 24.04 + ROS 2 Jazzy + Gazebo Sim Harmonic (upstream target), **or**
+- Ubuntu 22.04 + ROS 2 Humble + Gazebo Harmonic via `ros-humble-ros-gzharmonic`
+  (what this fork is developed and tested on — replace `jazzy` with `humble` in
+  the commands below). That binary is non-official; pin it with
+  `sudo apt-mark hold ros-humble-ros-gzharmonic*` so an `apt upgrade` cannot
+  break the simulation.
 
 ## Installation
 
@@ -169,7 +188,17 @@ The world's GPS origin is defined in `unitree_go2_description/worlds/default.sdf
 </spherical_coordinates>
 ```
 
-> **Note:** The `position_covariance` field in the bridged message will be all-zeros (`COVARIANCE_TYPE_UNKNOWN`) because the Gazebo→ROS bridge does not carry covariance. When integrating with `robot_localization`, set the covariance override in your EKF config or add a relay node that stamps diagonal covariance values matching the noise above.
+> **Units warning:** `gz-sensors` applies the NavSat *horizontal* position noise to
+> latitude/longitude **in degrees**, not metres. The SDF therefore declares
+> `4.4915e-6` (= 0.5 m / 111320 m·deg⁻¹); the vertical noise really is in metres.
+> Before this was corrected the sensor was ~55 km off — see
+> [docs/FINDINGS.md](docs/FINDINGS.md).
+
+> **Note:** The `position_covariance` field in the bridged message is all-zeros
+> (`COVARIANCE_TYPE_UNKNOWN`) because the Gazebo→ROS bridge does not carry
+> covariance. `go2_localization`'s `gps_covariance_relay` republishes the fix on
+> `/gps/fix_cov` with the matching diagonal covariance (and can inject extra noise
+> or drop the signal for experiments).
 
 ## Tuning Gait Parameters
 
@@ -195,6 +224,28 @@ The gait configuration for the robot is found in `unitree_go2_sim/config/gait/ga
 - `champ/`: Core controllers and state estimation for CHAMP
 - `unitree_go2_description/`: URDF models, meshes, and world files
 - `unitree_go2_sim/`: Simulation launch files and configuration
+- `go2_localization/`: GPS/IMU/leg-odom fusion, ground truth, trajectory metrics, batch experiments
+- `go2_perception/`: depth-camera verification, realistic depth noise, detections lifted to 3D
+- `go2_voice/`: Vietnamese voice-command pipeline with a safety layer and its test harness
+- `go2_navigation/`: Nav2 parameters for this robot + GPS waypoint following
+- `go2_bringup/`: one launch and one topic contract for simulation and the real Go2
+- `tools/`: sanity-check script and world generators
+
+## Localization, SLAM, navigation, voice
+
+See **[docs/STACK.md](docs/STACK.md)** for how to run each stack,
+**[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)** for the GPS-fusion experiment
+protocol and results, and **[docs/FINDINGS.md](docs/FINDINGS.md)** for the bugs
+found while building them (including a GPS noise model that was wrong by five
+orders of magnitude).
+
+```bash
+# everything at once: simulation + GPS fusion, with RViz
+ros2 launch go2_localization go2_gps_sim.launch.py rviz:=true
+
+# health check of the whole interface
+ros2 run go2_bringup interface_check -- --seconds 10
+```
 
 ## Contributing
 

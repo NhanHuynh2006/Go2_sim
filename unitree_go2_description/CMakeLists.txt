@@ -21,6 +21,12 @@ install(DIRECTORY
   DESTINATION
   share/${PROJECT_NAME})
 
+# Textures used by worlds/detection.sdf (generated, see docs/STACK.md).
+install(DIRECTORY
+  materials
+  DESTINATION
+  share/${PROJECT_NAME})
+
 install(DIRECTORY
   urdf
   DESTINATION

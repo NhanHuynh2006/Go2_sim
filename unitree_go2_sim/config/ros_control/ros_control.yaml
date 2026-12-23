@@ -1,4 +1,9 @@
-controller_manager:
+# "/**" rather than "controller_manager": under a robot namespace the node is
+# /go2_0/controller_manager, and a file keyed on the bare name matches nothing -
+# the manager then comes up with no controllers defined and every spawner fails
+# with "Error loading controller". The wildcard works for both the single-robot
+# and the multi-robot launch.
+/**:
   ros__parameters:
     use_sim_time: true
     update_rate: 250  # Hz
@@ -12,11 +17,11 @@ controller_manager:
     joint_group_effort_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
-joint_states_controller:
+/**/joint_states_controller:
   ros__parameters:
     use_sim_time: true
 
-joint_group_effort_controller:
+/**/joint_group_effort_controller:
   ros__parameters:
     use_sim_time: true
     joints:

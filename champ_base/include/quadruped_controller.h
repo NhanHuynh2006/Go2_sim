@@ -42,9 +42,21 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/pose.hpp>
-#include "tf2/transform_datatypes.h"
-#include "tf2/LinearMath/Quaternion.h"
-#include "tf2/LinearMath/Matrix3x3.h"
+#if __has_include(<tf2/transform_datatypes.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/transform_datatypes.hpp>
+#else
+#include <tf2/transform_datatypes.h>
+#endif
+#if __has_include(<tf2/LinearMath/Quaternion.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Quaternion.hpp>
+#else
+#include <tf2/LinearMath/Quaternion.h>
+#endif
+#if __has_include(<tf2/LinearMath/Matrix3x3.hpp>)  // Lyrical dropped the .h headers
+#include <tf2/LinearMath/Matrix3x3.hpp>
+#else
+#include <tf2/LinearMath/Matrix3x3.h>
+#endif
 
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <trajectory_msgs/msg/joint_trajectory.hpp>

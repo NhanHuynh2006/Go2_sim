@@ -81,7 +81,14 @@ QuadrupedController::QuadrupedController():
         joint_states_publisher_ = this->create_publisher<sensor_msgs::msg::JointState>("joint_states", 10);
     }
 
-    if(publish_foot_contacts_ && !in_gazebo_)
+    // Upstream only publishes contacts outside Gazebo, because it expects a
+    // Gazebo contact-sensor plugin to fill /foot_contacts instead. There is no
+    // such bridge in the Gazebo Harmonic setup used here, so the topic never
+    // appeared - and state_estimation synchronises joint_states WITH
+    // foot_contacts, so leg odometry silently produced zero velocity forever.
+    // The gait generator's stance flags are the same signal CHAMP uses on
+    // hardware without contact sensors.
+    if(publish_foot_contacts_)
     {
         foot_contacts_publisher_   = this->create_publisher<champ_msgs::msg::ContactsStamped>("foot_contacts", 10);
     }
@@ -187,7 +194,7 @@ void QuadrupedController::publishJoints_(float target_joints[12])
 
 void QuadrupedController::publishFootContacts_(bool foot_contacts[4])
 {
-    if(publish_foot_contacts_ && !in_gazebo_)
+    if(publish_foot_contacts_)
     {
         champ_msgs::msg::ContactsStamped contacts_msg;
         contacts_msg.header.stamp = clock_.now();

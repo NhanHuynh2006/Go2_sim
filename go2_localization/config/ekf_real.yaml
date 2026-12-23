@@ -1,0 +1,119 @@
+# Odometry fusion on the real Go2 (robot_localization ekf_node, runs on the Orin).
+#
+#   /go2/odom          the Go2's own LiDAR-inertial odometry (rt/utlidar/robot_odom)
+#   /go2/imu/data      the Go2's body IMU
+#   /go2/camera/imu    the RealSense D435i's gyro
+#   /go2/ouster/imu    the Ouster OS1's gyro
+#        -> /go2/odom/fused   (odom -> base_link, no TF: twin_tf owns the TF tree)
+#
+# Why fuse at all, when the Go2's odometry is already LiDAR-inertial: on
+# 2026-09-12 that odometry jumped ten metres in one message while the robot
+# stood still, and everything downstream of it believed the jump. Here it is
+# never trusted as a *position*:
+#
+#   * odom0 is fused differentially -- robot_localization turns consecutive
+#     poses into a velocity -- so a teleport arrives as an absurd velocity, and
+#     the Mahalanobis gate (odom0_pose_rejection_threshold) throws it away.
+#     Fusing the pose directly would move the filter ten metres with it.
+#   * Differential mode also sidesteps a question the bridge cannot answer: in
+#     which frame Unitree's twist is expressed.
+#   * The IMUs ARE fused, but only after go2_perception/imu_bias has taken
+#     each gyro's offset out and rotated it into base_link. The first attempt
+#     fused them raw (2026-09-15). Their raw gyros are biased and the
+#     filter integrated the bias: standing still, fused yaw drifted 1.7 deg in
+#     20 s (5 deg/min; 50 deg over an 8-minute run) while /go2/odom moved
+#     0.2 deg. Measured z biases: OS1 -0.24 deg/s, Go2 body IMU +0.11 deg/s,
+#     D435i -0.03 deg/s (and its frame is the optical one). The Go2's odometry
+#     already fuses its IMU with the bias estimated. The map_localizer then
+#     chased the drifting heading, the map jumped in RViz, and the pose ended
+#     metres off. Fusing them again needs a bias state or a standing-still
+#     bias calibration first.
+#
+# Drift in the dead-reckoned position is not this filter's problem: the
+# map_localizer corrects map -> odom against the prior map, from whichever odom
+# topic it is given. It must be given the same one as tour_driver and twin_tf,
+# or the three disagree about where the robot is.
+
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.25
+    two_d_mode: true              # the robot walks on a floor; z is not estimated
+    publish_tf: false             # twin_tf publishes the tree; two publishers fight
+    publish_acceleration: false
+    print_diagnostics: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+
+    # x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az
+    odom0: /go2/odom
+    odom0_config: [true,  true,  false,
+                   false, false, true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom0_differential: true
+    odom0_relative: false
+    odom0_queue_size: 20
+    # A 0.5 m/s walk measured at 150 Hz is a few millimetres a message; a jump
+    # of metres is thousands of sigma. 5 keeps real turns and rejects teleports.
+    # 20, not 5: turning in place at 1.1 rad/s, a 5-sigma gate threw the
+    # differential yaw updates away and the filter's heading fell 190 deg
+    # behind /go2/odom in one run. A ten-metre teleport is still thousands of
+    # sigma and still rejected.
+    odom0_pose_rejection_threshold: 20.0
+
+    # All three gyros, de-biased and rotated into base_link by
+    # go2_perception/imu_bias (see its docstring: the raw gyros are offset by
+    # 0.03-0.24 deg/s, and fusing them raw drifted 5 deg a minute). Yaw rate
+    # only -- two_d_mode makes roll and pitch rates meaningless here, and the
+    # Go2's own orientation already carries its attitude.
+    imu0: /go2/imu/body/level
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_differential: false
+    imu0_queue_size: 50
+    imu0_remove_gravitational_acceleration: true
+    imu0_angular_velocity_rejection_threshold: 8.0
+
+    imu1: /go2/imu/camera/level
+    imu1_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu1_differential: false
+    imu1_queue_size: 50
+    imu1_angular_velocity_rejection_threshold: 8.0
+
+    imu2: /go2/imu/ouster/level
+    imu2_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu2_differential: false
+    imu2_queue_size: 50
+    imu2_angular_velocity_rejection_threshold: 8.0
+
+    process_noise_covariance: [0.05, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.05, 0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.06, 0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.03, 0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.03, 0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.06, 0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.025, 0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.025, 0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.04, 0.0,    0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.01, 0.0,    0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.01, 0.0,     0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.02,  0.0,    0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.01, 0.0,    0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.01, 0.0,
+                               0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,     0.0,     0.0,    0.0,    0.0,    0.0,     0.0,    0.0,    0.015]
